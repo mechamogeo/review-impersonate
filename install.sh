@@ -24,6 +24,25 @@ mkdir -p "$CLAUDE_DIR/skills" "$CLAUDE_DIR/agents"
 for s in "$ROOT"/skills/*/; do link "${s%/}" "$CLAUDE_DIR/skills/$(basename "$s")"; done
 for a in "$ROOT"/agents/*.md; do link "$a" "$CLAUDE_DIR/agents/$(basename "$a")"; done
 
+# Comandos no terminal: links em ~/.local/bin (ou em RI_BIN_DIR). O atalho `ri` só entra se não
+# houver outro `ri` no PATH, porque o Ruby instala uma ferramenta com esse nome.
+BIN_DIR="${RI_BIN_DIR:-$HOME/.local/bin}"
+if [ "$REMOVE" = 1 ] || [ -d "$BIN_DIR" ]; then
+  for c in "$ROOT"/bin/*; do
+    name="$(basename "$c")"
+    if [ "$name" = "ri" ] && [ "$REMOVE" = 0 ]; then
+      other="$(command -v ri 2>/dev/null || true)"
+      if [ -n "$other" ] && [ "$(readlink -f "$other")" != "$(readlink -f "$c")" ]; then
+        echo "pulado    $BIN_DIR/ri (já existe outro \`ri\` em $other; use \`review-impersonate\`)"
+        continue
+      fi
+    fi
+    link "$c" "$BIN_DIR/$name"
+  done
+else
+  echo "aviso: $BIN_DIR não existe; os comandos ficam só em $ROOT/bin (defina RI_BIN_DIR para escolher outra pasta)"
+fi
+
 [ "$REMOVE" = 1 ] && exit 0
 
 chmod +x "$ROOT"/bin/*
@@ -37,6 +56,9 @@ mkdir -p "$DATA/personas"
 [ -f "$DATA/targets.yaml" ] || cp "$ROOT/targets.example.yaml" "$DATA/targets.yaml"
 echo
 echo "Seus dados (personas, execuções, corpus) ficam em $DATA"
+echo
+case ":$PATH:" in *":$BIN_DIR:"*) ;; *) echo "aviso: $BIN_DIR não está no PATH; rode os comandos como $ROOT/bin/review-impersonate" ;; esac
+echo "No terminal: review-impersonate check   (atalho: ri)"
 echo
 echo "Abra uma sessão nova do Claude Code e rode:"
 echo "  /review-impersonate mr:<url-da-mr>                  # perfil neutro"

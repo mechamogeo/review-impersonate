@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# review-impersonate — o mesmo que `ri`, com um nome que não colide com o `ri` do Ruby.
+ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+exec "$ROOT/bin/ri" "$@"

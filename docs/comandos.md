@@ -52,7 +52,15 @@ Coleta os comentários da pessoa no GitLab, classifica contra o catálogo e escr
 
 ## Terminal
 
-Num clone, os comandos ficam em `bin/` (`bin/ri check`). Com o plugin instalado, a pasta `bin/` entra no PATH do Claude Code, então dentro da sessão basta pedir para rodar `ri check`.
+O comando principal se chama `review-impersonate`, e `ri` é o atalho dele. Onde encontrá-los:
+
+| Situação | Como chamar |
+|---|---|
+| Clone, depois do `./install.sh` | `ri check` ou `review-impersonate check`, de qualquer pasta. O script liga os comandos em `~/.local/bin` |
+| Clone, sem instalar | `bin/ri check`, a partir da pasta do repositório |
+| Plugin | Dentro da sessão do Claude Code, peça para rodar `review-impersonate check`. Os comandos do plugin não ficam disponíveis no seu terminal |
+
+O Ruby instala uma ferramenta que também se chama `ri`. Se ela existir na sua máquina, o `install.sh` não cria o atalho e avisa: use `review-impersonate`. Os exemplos abaixo usam `ri` por ser mais curto.
 
 Em todos eles, `<run>` é a pasta de uma execução, que o `ri-fetch-mr` imprime na última linha.
 

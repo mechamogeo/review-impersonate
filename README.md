@@ -55,6 +55,8 @@ git clone https://github.com/mechamogeo/review-impersonate.git
 cd review-impersonate && ./install.sh
 ```
 
+O `install.sh` também liga os comandos `review-impersonate` (atalho `ri`) no seu terminal.
+
 Precisa de `glab` autenticado, `jq`, `git`, `docker` e `uv`. O guia de [instalação](./docs/instalacao.md) cobre os requisitos, repositório privado, atualização, o modo container e o uso com outros agentes.
 
 ## Uso

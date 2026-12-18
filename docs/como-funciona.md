@@ -48,7 +48,7 @@ skills/                   review-impersonate, review-persona-build
 src/review_impersonate/   pacote Python (pydantic): modelos, roteador, providers, sandbox, DuckDB, exportação
 providers/presets.yaml    comandos prontos dos agentes além do Claude Code (experimentais)
 tests/                    testes do orquestrador, com um agente falso
-bin/                      scripts de cola (bash) e `ri`, que roda o pacote com uv
+bin/                      scripts de cola (bash) e `review-impersonate` (atalho `ri`), que roda o pacote com uv
 docs/arquitetura.md       decisões, banco, pacote portátil, fase 2 (grafo de código, busca vetorial)
 targets.example.yaml      modelo dos alvos de DAST
 plugin.json               manifesto portátil (Agent Plugins); assets/icon.png é o ícone

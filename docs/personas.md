@@ -55,6 +55,8 @@ O bloco `volume.budget` limita os comentários por tamanho de diff. Preencha com
 
 ## Criar à mão
 
+A partir da pasta do clone, depois do `./install.sh`:
+
 ```bash
 ri-collect <usuario>                  # baixa os comentários
 ri stats <usuario>                    # números para preencher o volume

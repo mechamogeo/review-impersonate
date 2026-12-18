@@ -88,7 +88,7 @@ Os comandos dos agentes além do Claude Code ficam em `providers/presets.yaml`. 
 
 - Python com `pydantic` para tudo que é lido ou gravado em disco.
 - `ruff` com linha de 120 colunas e `ty` sem erros.
-- Os scripts em `bin/` são bash com `set -euo pipefail`.
+- Os scripts em `bin/` são bash com `set -euo pipefail`. `bin/review-impersonate` e `bin/ri` são o mesmo comando; o nome longo existe porque o Ruby também tem um `ri`.
 - Código lê de `root()` e dados do usuário de `data_root()` (`src/review_impersonate/paths.py`). Nada do usuário é gravado na pasta do código.
 - Comentários e mensagens em português.
 - O repositório tem dois manifestos: `plugin.json` na raiz, no formato portátil do [Agent Plugins](https://agent-plugins.org/), e `.claude-plugin/plugin.json`, que o Claude Code lê. Nome, versão, descrição e licença precisam ser iguais nos dois.

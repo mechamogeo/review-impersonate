@@ -113,7 +113,7 @@ cd review-impersonate
 ./install.sh
 ```
 
-O script liga as skills e os agentes em `~/.claude` por symlink, instala as dependências com `uv sync` e valida o catálogo. Nesse modo as skills não têm prefixo: `/review-impersonate` e `/review-persona-build`. Para atualizar, `git pull`. Para desfazer, `./install.sh --remove`.
+O script liga as skills e os agentes em `~/.claude` por symlink, liga os comandos (`review-impersonate`, o atalho `ri` e os `ri-*`) em `~/.local/bin`, instala as dependências com `uv sync` e valida o catálogo. Para os comandos irem para outra pasta, defina `RI_BIN_DIR`. Nesse modo as skills não têm prefixo: `/review-impersonate` e `/review-persona-build`. Para atualizar, `git pull`. Para desfazer, `./install.sh --remove`.
 
 Escolha um dos dois modos. Com o plugin e o clone ligados ao mesmo tempo, as skills e os agentes aparecem duplicados.
 
@@ -135,7 +135,7 @@ O código não guarda nada de quem usa. Personas, comentários coletados, execu�
 ri paths      # mostra todos os caminhos
 ```
 
-Com o plugin, peça ao Claude para rodar `ri paths` dentro da sessão. Num clone, use `bin/ri paths`.
+Com o plugin, peça ao Claude para rodar `review-impersonate paths` dentro da sessão. Num clone sem `install.sh`, use `bin/ri paths`.
 
 ## Scanners
 
