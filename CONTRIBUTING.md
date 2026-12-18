@@ -80,7 +80,7 @@ O formato completo está em [como funciona](docs/como-funciona.md).
 Os comandos dos agentes além do Claude Code ficam em `providers/presets.yaml`. Todos nasceram da documentação e estão marcados `tested: false`.
 
 - Se você usa um desses agentes e o comando precisa de ajuste, a correção é bem-vinda. Diga a versão do agente e cole o relatório do `ri sandbox run`.
-- `tested: true` só entra quando alguém rodou uma revisão inteira com aquele provider.
+- `tested: true` só entra quando alguém rodou uma revisão inteira com aquele provider. Até lá o comando exige `--allow-shell`.
 - Use `allows_shell: true` sempre que o comando não conseguir esconder o shell do agente. O campo `isolation` descreve o que o comando garante, não o que se espera dele.
 - `uv run pytest` roda a escada inteira com um agente falso (`tests/stub_agent.py`) e confere que todo preset tem comando e os três degraus de modelo.
 

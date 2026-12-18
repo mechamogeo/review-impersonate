@@ -241,7 +241,9 @@ def main() -> None:
         "--provider", default=os.environ.get("RI_PROVIDER", "claude"),
         help="agente que executa as etapas com modelo (veja `ri providers`)",
     )  # fmt: skip
-    p.add_argument("--allow-shell", action="store_true", help="aceita um provider que não desliga o shell")
+    p.add_argument(
+        "--allow-shell", action="store_true", help="aceita um provider não testado ou que não desliga o shell"
+    )
     p.add_argument(
         "--humanize", action="store_true", help="passada de estilo em Haiku (a skill usa a humanizer no host)"
     )

@@ -165,7 +165,7 @@ ri sandbox build     # uma vez: imagens, rede interna e proxy
 
 ## Outros agentes
 
-O review-impersonate nasceu no Claude Code, mas a fase com modelo não está presa a ele. Quem executa cada etapa é um **provider**: um agente de linha de comando, com o comando dele, os modelos dele e o isolamento que ele oferece.
+A fase com modelo roda no Claude Code por padrão e também em outros agentes de linha de comando. Quem executa cada etapa é um **provider**: um agente de linha de comando, com o comando dele, os modelos dele e o isolamento que ele oferece.
 
 ```bash
 ri providers      # lista os providers, se o comando está instalado e que isolamento cada um dá
@@ -185,7 +185,7 @@ Uma revisão inteira com outro agente, pelo terminal:
 RUN="$(bin/ri-fetch-mr "<url-da-mr>" | tail -1)"
 bin/ri-pipeline-scans "$RUN" && bin/ri-sast "$RUN" && bin/ri-dast "$RUN"
 bin/ri scan "$RUN" && bin/ri route "$RUN" padrao
-bin/ri sandbox run "$RUN" padrao --provider codex --humanize
+bin/ri sandbox run "$RUN" padrao --provider codex --allow-shell --humanize
 ```
 
 A escada é a mesma: o modelo pequeno faz triagem e investigação, o médio confere e redige, e o grande só entra se sobrar um ponto bloqueante. Cada provider diz qual modelo dele ocupa cada degrau.
@@ -196,7 +196,7 @@ O texto de uma MR é escrito por terceiros, então importa o que o agente conseg
 
 - Com `claude`, cada etapa roda sem shell e sem rede, e o modo container acrescenta uma fronteira de sistema operacional.
 - Com os outros, vale o que o próprio agente oferece. O `ri providers` e o relatório de cada execução dizem qual é o nível.
-- Um provider que não consegue desligar o shell só roda com `--allow-shell`. Use quando confiar na origem da MR.
+- Um provider que não consegue desligar o shell, ou que ainda não foi testado, só roda com `--allow-shell`. Use quando confiar na origem da MR. Depois de validar o comando no seu ambiente, marque `tested: true` no seu `providers.yaml`.
 - O modo container não existe para os outros providers: a imagem, a rede com saída restrita e o token são do Claude Code.
 
 ### Ajustar ou criar um provider
@@ -215,6 +215,7 @@ providers:
     models: {haiku: pequeno, sonnet: medio, opus: grande}
     isolation: sandbox-do-agente
     allows_shell: false
+    tested: true               # só depois de rodar de verdade
 ```
 
 O processo roda com a pasta da execução como diretório atual. Ele precisa ler as pastas indicadas e gravar os arquivos pedidos nessa pasta; o orquestrador confere cada arquivo e pede uma segunda tentativa quando a saída vem inválida. Para o agente saber em que etapa está, o ambiente traz `RI_STEP`, `RI_RUN_DIR` e `RI_MODEL_TIER`.

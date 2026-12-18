@@ -445,6 +445,13 @@ def resolve(provider_name: str, mode: Mode | None, allow_shell: bool) -> tuple[P
             "a descrição e o diff de uma MR são texto escrito por terceiros. Se você aceita esse risco para esta "
             "MR, repita com --allow-shell."
         )
+    if not provider.tested and not allow_shell:
+        raise ValueError(
+            f"o provider '{provider.name}' ainda não foi testado: o comando dele veio da documentação e nada garante "
+            "que as flags isolem o agente como descrito. Confira com `ri providers` e, se aceita esse risco para "
+            "esta MR, repita com --allow-shell. Depois de validar o comando, marque `tested: true` no seu "
+            "providers.yaml."
+        )
     return provider, mode
 
 

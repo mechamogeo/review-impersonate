@@ -90,7 +90,7 @@ sem rede, lendo só o checkout, os vizinhos e as regras, gravando só em `$RUN`)
 - `container`: Docker, rede interna com proxy que só libera a Anthropic, sem credencial do GitLab. Precisa do token de `claude setup-token` em `~/.config/review-impersonate/oauth-token` ou em `CLAUDE_CODE_OAUTH_TOKEN`.
 
 Com `provider:` diferente de `claude`, o modo é sempre `native` e o isolamento é o que aquele
-agente oferece; o relatório do comando diz qual é. Se o comando recusar por causa de shell, não
+agente oferece; o relatório do comando diz qual é. Se o comando recusar por causa de shell ou de provider não testado, não
 acrescente `--allow-shell` por conta própria: explique o risco ao usuário e só use se ele pedir.
 
 **Se você não é o Claude Code** (outro agente lendo esta skill): os subagentes `ri-*` dos passos 2 a

@@ -178,5 +178,7 @@ def render_list() -> str:
         lines.append(f"  modelos    {models}")
         if provider.allows_shell:
             lines.append("  atenção    não consegue desligar o shell: exige --allow-shell")
+        elif not provider.tested:
+            lines.append("  atenção    não testado: exige --allow-shell até você marcar `tested: true` no seu arquivo")
     lines.append(f"\nSeus providers e ajustes: {user_file()}")
     return "\n".join(lines)

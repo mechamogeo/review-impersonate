@@ -52,6 +52,7 @@ def write_provider(data_dir: Path, **overrides) -> None:
         "effort_args": ["--esforco", "{effort}"],
         "isolation": "sandbox-do-agente",
         "allows_shell": False,
+        "tested": True,
         **overrides,
     }
     (data_dir / "providers.yaml").write_text(yaml.safe_dump({"providers": {"falso": definition}}))
@@ -97,6 +98,10 @@ def test_travas_antes_de_rodar(data_dir):
         sandbox.resolve("falso", "container", allow_shell=True)
     with pytest.raises(ValueError, match="não existe"):
         sandbox.resolve("inexistente", None, allow_shell=False)
+    write_provider(data_dir, tested=False)
+    with pytest.raises(ValueError, match="ainda não foi testado"):
+        sandbox.resolve("falso", None, allow_shell=False)
+    assert sandbox.resolve("falso", None, allow_shell=True)[0].name == "falso"
     write_provider(data_dir, command=["comando-que-nao-existe-ri", "{prompt}"])
     with pytest.raises(ValueError, match="não está no PATH"):
         sandbox.resolve("falso", None, allow_shell=False)
