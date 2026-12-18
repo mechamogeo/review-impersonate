@@ -18,7 +18,7 @@ Os exemplos abaixo usam a forma curta.
 ### `/review-impersonate`
 
 ```
-/review-impersonate [as:<usuario>] mr:<url> [sandbox:native|container] [target:<url>] [version:<n>] [-- <pedido>]
+/review-impersonate [as:<usuario>] mr:<url> [sandbox:native|container] [provider:<nome>] [target:<url>] [version:<n>] [-- <pedido>]
 ```
 
 | Argumento | O que faz |
@@ -27,6 +27,7 @@ Os exemplos abaixo usam a forma curta.
 | `as:<usuario>` | Persona a simular. Sem ele, usa `padrao`: todas as regras com o mesmo peso e voz neutra. |
 | `sandbox:native` | Roda a fase com modelo isolada, sem Bash e sem rede, com o seu login atual. |
 | `sandbox:container` | O mesmo dentro de um container, sem credencial do GitLab. Veja [instalação](instalacao.md#modo-container). |
+| `provider:<nome>` | No modo sandbox, troca o agente que executa as etapas com modelo. O padrão é `claude` |
 | `target:<url>` | Liga o DAST passivo contra um ambiente local, de dev ou de stg. |
 | `version:<n>` | Revisa a N-ésima versão da MR (1 = como foi aberta). Serve para comparar com a revisão real. |
 | `-- <pedido>` | Texto livre para esta revisão: o que olhar com mais cuidado, o que ignorar, contexto. |
@@ -71,7 +72,8 @@ Em todos eles, `<run>` é a pasta de uma execução, que o `ri-fetch-mr` imprime
 | Comando | O que faz |
 |---|---|
 | `ri sandbox build` | Cria as imagens, a rede interna e o proxy do modo container |
-| `ri sandbox run <run> <persona> [--mode native\|container] [--humanize]` | Roda triagem, investigação, conselho e redação. O padrão é `container` |
+| `ri sandbox run <run> <persona> [--provider <nome>] [--mode native\|container] [--humanize]` | Roda triagem, investigação, conselho e redação. Com `claude` o padrão é `container`; com outro agente, `native` |
+| `ri providers` | Lista os agentes que podem executar as etapas, se estão instalados e que isolamento oferecem |
 | `ri sandbox stop` | Remove o proxy e a rede |
 | `ri validate <run>` | Confere a saída dos agentes contra os modelos de dados |
 
@@ -112,4 +114,5 @@ ri sandbox run "$RUN" padrao --mode container --humanize
 | `RI_REPO_ROOTS` | `~/.workspace/gitlab` | Onde procurar os clones locais, separados por `:` |
 | `RI_LOCAL_EXTRA` | `auto` | `always` ou `never` para o Trivy local |
 | `RI_DAST_ALLOW_PROD` | `0` | `1` libera o DAST contra host que não pareça local, dev ou stg |
+| `RI_PROVIDER` | `claude` | Agente padrão do `ri sandbox run` |
 | `CLAUDE_CODE_OAUTH_TOKEN` | arquivo | Token do modo container, no lugar do arquivo `oauth-token` |

@@ -44,6 +44,7 @@ export RI_DATA="$(mktemp -d)"
 ```bash
 uv run ruff format src && uv run ruff check src
 uv run ty check src
+uv run pytest
 bin/ri check
 for s in bin/*; do bash -n "$s"; done
 claude plugin validate . --profile directory --strict
@@ -73,6 +74,15 @@ As regras ficam em `rules/catalog/<grupo>.yaml`:
 - Rode `bin/ri check` e acrescente a regra, com peso 3, em `personas/padrao/persona.yaml`.
 
 O formato completo está em [como funciona](docs/como-funciona.md).
+
+## Como adicionar ou corrigir um provider
+
+Os comandos dos agentes além do Claude Code ficam em `providers/presets.yaml`. Todos nasceram da documentação e estão marcados `tested: false`.
+
+- Se você usa um desses agentes e o comando precisa de ajuste, a correção é bem-vinda. Diga a versão do agente e cole o relatório do `ri sandbox run`.
+- `tested: true` só entra quando alguém rodou uma revisão inteira com aquele provider.
+- Use `allows_shell: true` sempre que o comando não conseguir esconder o shell do agente. O campo `isolation` descreve o que o comando garante, não o que se espera dele.
+- `uv run pytest` roda a escada inteira com um agente falso (`tests/stub_agent.py`) e confere que todo preset tem comando e os três degraus de modelo.
 
 ## Código
 

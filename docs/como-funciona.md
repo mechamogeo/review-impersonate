@@ -45,7 +45,9 @@ personas/padrao/          perfil neutro, usado quando não há `as:`
 personas/_template/       modelo para uma pessoa nova
 agents/                   ri-triage e ri-investigator (haiku), ri-advisor e ri-verifier (sonnet; opus sob demanda)
 skills/                   review-impersonate, review-persona-build
-src/review_impersonate/   pacote Python (pydantic): modelos, roteador, estatísticas, DuckDB, exportação
+src/review_impersonate/   pacote Python (pydantic): modelos, roteador, providers, sandbox, DuckDB, exportação
+providers/presets.yaml    comandos prontos dos agentes além do Claude Code (experimentais)
+tests/                    testes do orquestrador, com um agente falso
 bin/                      scripts de cola (bash) e `ri`, que roda o pacote com uv
 docs/arquitetura.md       decisões, banco, pacote portátil, fase 2 (grafo de código, busca vetorial)
 targets.example.yaml      modelo dos alvos de DAST
@@ -112,6 +114,8 @@ scanners) roda antes, no host, e a fase com modelo roda isolada:
 - cada etapa é um `claude -p --restricted` com apenas `Read`, `Grep`, `Glob` e `Write`: sem Bash, sem WebFetch, sem subagentes, sem MCP, sem hooks nem settings do usuário;
 - leitura só do checkout da MR, dos repositórios vizinhos e das regras/persona; escrita só na pasta da execução; `.env`, chaves e credenciais negados mesmo dentro desses diretórios;
 - quem decide a ordem e o modelo de cada etapa é um script, não um LLM.
+
+Isso descreve o provider padrão, `claude`. Com `--provider`, outro agente de linha de comando executa as etapas e o isolamento passa a ser o que ele oferece. Veja [outros agentes](instalacao.md#outros-agentes).
 
 | Modo | Como isola | Autenticação |
 |---|---|---|

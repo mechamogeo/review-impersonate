@@ -165,20 +165,65 @@ ri sandbox build     # uma vez: imagens, rede interna e proxy
 
 ## Outros agentes
 
-O review-impersonate foi feito para o Claude Code. A fase com modelo usa os subagentes `ri-*` e o comando `claude -p`. Outro agente consegue carregar as skills e rodar os scripts, mas não substitui o Claude Code nessa fase.
+O review-impersonate nasceu no Claude Code, mas a fase com modelo não está presa a ele. Quem executa cada etapa é um **provider**: um agente de linha de comando, com o comando dele, os modelos dele e o isolamento que ele oferece.
 
-O caminho que funciona com qualquer agente é pedir a ele que rode a revisão pelo terminal. Os comandos são shell comum, e o `ri sandbox run` chama o Claude Code por baixo, então ele precisa estar instalado e logado:
+```bash
+ri providers      # lista os providers, se o comando está instalado e que isolamento cada um dá
+```
+
+| Provider | Comando | Situação |
+|---|---|---|
+| `claude` | `claude -p` | Padrão. Testado. O único com modo container |
+| `codex` | `codex exec` | Experimental: montado pela documentação, não testado |
+| `gemini` | `gemini -p` | Experimental: montado pela documentação, não testado |
+| `opencode` | `opencode run` | Experimental: montado pela documentação, não testado |
+| `copilot` | `copilot -p` | Experimental: montado pela documentação, não testado |
+
+Uma revisão inteira com outro agente, pelo terminal:
 
 ```bash
 RUN="$(bin/ri-fetch-mr "<url-da-mr>" | tail -1)"
 bin/ri-pipeline-scans "$RUN" && bin/ri-sast "$RUN" && bin/ri-dast "$RUN"
 bin/ri scan "$RUN" && bin/ri route "$RUN" padrao
-bin/ri sandbox run "$RUN" padrao --mode native --humanize
+bin/ri sandbox run "$RUN" padrao --provider codex --humanize
 ```
 
-O repositório também traz um `plugin.json` na raiz, no formato portátil do [Agent Plugins](https://agent-plugins.org/) (versão 1.1.0 da especificação). Esse formato cobre skills, servidores MCP e hooks. Um cliente compatível encontra as duas skills em `skills/`, mas os subagentes e os comandos de `bin/` ficam fora do que a especificação define.
+A escada é a mesma: o modelo pequeno faz triagem e investigação, o médio confere e redige, e o grande só entra se sobrar um ponto bloqueante. Cada provider diz qual modelo dele ocupa cada degrau.
 
-Para carregar as skills em outro agente, faça o clone, rode `./install.sh` e ligue a pasta da skill ao agente. A tabela abaixo vem da documentação de cada um e **não foi testada** neste projeto:
+### Isolamento
+
+O texto de uma MR é escrito por terceiros, então importa o que o agente consegue fazer enquanto lê.
+
+- Com `claude`, cada etapa roda sem shell e sem rede, e o modo container acrescenta uma fronteira de sistema operacional.
+- Com os outros, vale o que o próprio agente oferece. O `ri providers` e o relatório de cada execução dizem qual é o nível.
+- Um provider que não consegue desligar o shell só roda com `--allow-shell`. Use quando confiar na origem da MR.
+- O modo container não existe para os outros providers: a imagem, a rede com saída restrita e o token são do Claude Code.
+
+### Ajustar ou criar um provider
+
+Os comandos prontos ficam em [`providers/presets.yaml`](../providers/presets.yaml). Como flags e nomes de modelo mudam entre versões, o esperado é que você ajuste. Crie `<dados>/providers.yaml`: ele tem o mesmo formato e ganha do arquivo do repositório campo a campo.
+
+```yaml
+providers:
+  codex:                       # ajusta só os modelos do preset
+    models: {haiku: modelo-pequeno, sonnet: modelo-medio, opus: modelo-grande}
+
+  meu-agente:                  # um provider novo
+    description: Meu agente interno
+    command: [meu-agente, --modelo, "{model}", "{read_dirs}", "{prompt}"]
+    read_dir_args: [--ler, "{dir}"]
+    models: {haiku: pequeno, sonnet: medio, opus: grande}
+    isolation: sandbox-do-agente
+    allows_shell: false
+```
+
+O processo roda com a pasta da execução como diretório atual. Ele precisa ler as pastas indicadas e gravar os arquivos pedidos nessa pasta; o orquestrador confere cada arquivo e pede uma segunda tentativa quando a saída vem inválida. Para o agente saber em que etapa está, o ambiente traz `RI_STEP`, `RI_RUN_DIR` e `RI_MODEL_TIER`.
+
+### Carregar as skills em outro agente
+
+O repositório traz um `plugin.json` na raiz, no formato portátil do [Agent Plugins](https://agent-plugins.org/) (versão 1.1.0 da especificação), que cobre skills, servidores MCP e hooks. Um cliente compatível encontra as duas skills em `skills/`. Os subagentes e os comandos de `bin/` ficam fora do que a especificação define, e por isso a skill instrui um agente que não seja o Claude Code a usar o `ri sandbox run` com o provider dele.
+
+Para ligar a skill, faça o clone, rode `./install.sh` e siga a documentação do seu agente. A tabela abaixo vem da documentação de cada um e **não foi testada** neste projeto:
 
 | Agente | Como a documentação dele manda ligar uma skill |
 |---|---|
@@ -188,8 +233,7 @@ Para carregar as skills em outro agente, faça o clone, rode `./install.sh` e li
 | OpenCode | `"skills": ["<clone>/skills"]` no `opencode.json`, ou `~/.agents/skills/` |
 | GitHub Copilot CLI | `copilot plugin install <url-git>`, que lê a pasta `.claude-plugin/` |
 
-O que não acompanha a skill fora do Claude Code:
+Duas coisas não acompanham a skill fora do Claude Code:
 
-- **Os subagentes.** As definições em `agents/` são do Claude Code. Use a forma pelo terminal mostrada acima.
 - **Os argumentos.** `as:`, `mr:` e os demais chegam pela variável `$ARGUMENTS` do Claude Code. Em outro agente, escreva o pedido por extenso.
-- **O caminho dos scripts.** Fora do Claude Code a skill encontra o clone pelo symlink que o `install.sh` cria em `~/.claude/skills/`. Por isso o `install.sh` é necessário mesmo sem usar o Claude Code para conversar.
+- **O caminho dos scripts.** A skill encontra o clone pelo symlink que o `install.sh` cria em `~/.claude/skills/`. Por isso o `install.sh` é necessário mesmo sem usar o Claude Code para conversar.

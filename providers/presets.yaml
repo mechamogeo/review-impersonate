@@ -1,0 +1,64 @@
+# Agentes de linha de comando que podem executar as etapas com modelo, além do Claude Code.
+#
+# EXPERIMENTAL: estes comandos foram montados a partir da documentação de cada agente e NÃO foram
+# executados pelos mantenedores. Flags e nomes de modelo mudam entre versões. Antes de confiar,
+# rode `ri providers`, leia o comando e ajuste o que for preciso em <dados>/providers.yaml, que
+# tem o mesmo formato e ganha deste arquivo campo a campo.
+#
+# Campos:
+#   command        argv. Marcadores: {prompt} {model} {run_dir} {effort}.
+#                  "{read_dirs}" vira `read_dir_args` repetido para cada pasta que a etapa precisa ler;
+#                  "{effort_args}" vira `effort_args` quando a etapa define effort.
+#   models         o modelo de cada degrau: haiku = pequeno, sonnet = médio, opus = grande.
+#   prompt_via     arg (padrão) ou stdin.
+#   isolation      sem-shell-sem-rede | sandbox-do-agente | sem-garantia.
+#   allows_shell   true quando o comando não consegue desligar o shell do agente. Exige --allow-shell.
+#   tested         true só depois de rodar de verdade.
+#
+# O processo roda com a pasta da execução como diretório atual e recebe RI_STEP, RI_RUN_DIR e
+# RI_MODEL_TIER no ambiente.
+
+providers:
+  codex:
+    description: OpenAI Codex CLI (`codex exec`). Experimental, não testado
+    command: [codex, exec, -C, "{run_dir}", -m, "{model}", -s, workspace-write, --skip-git-repo-check, "{effort_args}", --json, "-"]
+    prompt_via: stdin
+    effort_args: [-c, "model_reasoning_effort={effort}"]
+    models: {haiku: gpt-6-luna, sonnet: gpt-6.2-sol, opus: gpt-6.3-astra}
+    # O sandbox workspace-write limita a escrita à pasta da execução e corta a rede, mas o shell continua disponível.
+    isolation: sandbox-do-agente
+    allows_shell: true
+    file_tools_note: Leia e grave arquivos com as suas ferramentas de arquivo. Não rode comandos de shell.
+
+  gemini:
+    description: Google Gemini CLI (`gemini -p`). Experimental, não testado
+    command: [gemini, -p, "{prompt}", -m, "{model}", --approval-mode, auto_edit, "{read_dirs}", --output-format, json]
+    read_dir_args: [--include-directories, "{dir}"]
+    models: {haiku: gemini-2.5-flash-lite, sonnet: gemini-2.5-flash, opus: gemini-2.5-pro}
+    # Para tirar shell e web, exclua run_shell_command, web_fetch e google_web_search em tools.exclude
+    # nas configurações do Gemini CLI. Sem isso, o agente pode usá-los.
+    isolation: sem-garantia
+    allows_shell: true
+    file_tools_note: Leia com read_file, glob e search_file_content e grave com write_file. Não rode comandos de shell.
+
+  opencode:
+    description: OpenCode (`opencode run`). Experimental, não testado
+    command: [opencode, run, --model, "{model}", --format, json, --auto, "{prompt}"]
+    # O OpenCode aceita modelos de vários fornecedores, no formato fornecedor/modelo. Troque pelos seus.
+    models: {haiku: anthropic/claude-haiku-5-5, sonnet: anthropic/claude-sonnet-5-5, opus: anthropic/claude-opus-5-5}
+    # A restrição vem das regras de `permissions` do opencode.jsonc do usuário (negar shell, webfetch,
+    # websearch e subagent). O comando sozinho não restringe nada.
+    isolation: sem-garantia
+    allows_shell: true
+    file_tools_note: Leia e grave arquivos com as suas ferramentas de arquivo. Não rode comandos de shell.
+
+  copilot:
+    description: GitHub Copilot CLI (`copilot -p`). Experimental, não testado
+    command: [copilot, -C, "{run_dir}", -p, "{prompt}", --model, "{model}", "--available-tools=view,glob,grep,create,edit", --allow-all-tools, "{read_dirs}", --disallow-temp-dir, --disable-builtin-mcps, --no-ask-user, "{effort_args}", --output-format, json]
+    read_dir_args: [--add-dir, "{dir}"]
+    effort_args: [--effort, "{effort}"]
+    models: {haiku: claude-haiku-5.5, sonnet: claude-sonnet-5.5, opus: claude-opus-5.5}
+    # --available-tools esconde o shell e o acesso à web. As pastas de --add-dir ficam graváveis também.
+    isolation: sandbox-do-agente
+    allows_shell: false
+    file_tools_note: Leia com view, glob e grep e grave com create e edit. Não há shell.

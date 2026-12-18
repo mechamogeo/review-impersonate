@@ -31,6 +31,7 @@ O resultado é um arquivo `review.md` na sua máquina, marcado como simulação.
 - **Tudo local.** Personas, comentários coletados e execuções ficam numa pasta sua, fora do código do plugin. Nada é publicado.
 - **Modo isolado.** A fase com modelo pode rodar em container, sem credencial do GitLab e com saída de rede só para a Anthropic.
 - **Personas portáteis.** `ri export` gera um pacote que outra pessoa instala com `ri import`.
+- **Outros agentes.** A fase com modelo roda pelo Claude Code por padrão. Com `--provider`, o mesmo roteiro usa Codex, Gemini, OpenCode ou Copilot. Esses quatro são experimentais e ainda não foram testados.
 
 ## Instalação
 
@@ -63,6 +64,7 @@ Precisa de `glab` autenticado, `jq`, `git`, `docker` e `uv`. O guia de [instala�
 | `/review-impersonate mr:<url>` | Revisão neutra da MR |
 | `/review-impersonate as:<usuario> mr:<url>` | Revisão simulada no estilo da pessoa |
 | `… sandbox:container` | Roda a fase com modelo isolada num container |
+| `… sandbox:native provider:<nome>` | Usa outro agente de linha de comando nas etapas com modelo |
 | `… -- <pedido>` | Texto livre com o que olhar com mais cuidado |
 | `/review-persona-build user:<usuario>` | Cria ou atualiza o perfil de uma pessoa |
 

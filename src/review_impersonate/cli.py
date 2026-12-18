@@ -1,20 +1,29 @@
 """CLI `ri`: as etapas do review-impersonate que não usam modelo."""
 
 import argparse
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 from pydantic import ValidationError
 
-from . import db, export, paths, sandbox, scan, stats
+from . import db, export, paths, providers, sandbox, scan, stats
 from .catalog import check_persona_against_catalog, list_personas, load_catalog, load_persona
 from .models import Advice, FindingsFile, Review
 from .route import write_candidates
 
 
+def _run_dir(value: str) -> Path:
+    """Pasta de uma execução. Um argumento vazio viraria a pasta atual e gravaria arquivos onde não deve."""
+    run = Path(value).resolve() if value.strip() else None
+    if run is None or not (run / "mr.json").is_file():
+        raise ValueError(f"'{value}' não é a pasta de uma execução (falta mr.json). Use a que o ri-fetch-mr imprime.")
+    return run
+
+
 def _cmd_route(args: argparse.Namespace) -> int:
-    candidates = write_candidates(Path(args.run_dir).resolve(), args.persona)
+    candidates = write_candidates(_run_dir(args.run_dir), args.persona)
     groups = ", ".join(f"{g}={len(ids)}" for g, ids in candidates.groups.items())
     print(
         f"{candidates.rules_selected}/{candidates.rules_total} regras em {len(candidates.groups)} grupo(s): "
@@ -44,14 +53,14 @@ def _cmd_check(_: argparse.Namespace) -> int:
 
 
 def _cmd_scan(args: argparse.Namespace) -> int:
-    result = scan.merge(Path(args.run_dir).resolve())
+    result = scan.merge(_run_dir(args.run_dir))
     print(scan.render(result), file=sys.stderr)
     return 0
 
 
 def _cmd_validate(args: argparse.Namespace) -> int:
     """Confere a saída dos agentes de uma execução contra os modelos."""
-    run = Path(args.run_dir).resolve()
+    run = _run_dir(args.run_dir)
     catalog = load_catalog()
     status = 0
     for file in sorted(run.glob("findings.*.json")):
@@ -123,7 +132,7 @@ def _cmd_db(args: argparse.Namespace) -> int:
     elif args.action == "load-corpus":
         print(f"{db.load_corpus(con, args.arg[0])} comentários de {args.arg[0]}")
     elif args.action == "load-run":
-        print(f"execução {db.load_run(con, Path(args.arg[0]).resolve())} registrada")
+        print(f"execução {db.load_run(con, _run_dir(args.arg[0]))} registrada")
     elif args.action == "similar":
         limit = int(args.arg[2]) if len(args.arg) > 2 else 5
         for mr, file, line, snippet, score in db.similar(con, args.arg[0], args.arg[1], limit):
@@ -184,8 +193,11 @@ def _cmd_sandbox(args: argparse.Namespace) -> int:
         print("imagens, rede interna e proxy de saída prontos")
         return 0
     if not args.run_dir or not args.persona:
-        raise ValueError("uso: ri sandbox run <run_dir> <persona> [--mode native|container]")
-    report = sandbox.run(Path(args.run_dir).resolve(), args.persona, args.mode, humanize=args.humanize)
+        raise ValueError("uso: ri sandbox run <run_dir> <persona> [--provider <nome>] [--mode native|container]")
+    report = sandbox.run(
+        _run_dir(args.run_dir), args.persona, args.mode,
+        humanize=args.humanize, provider=args.provider, allow_shell=args.allow_shell,
+    )  # fmt: skip
     print(sandbox.render(report))
     return 0 if report.verdict else 1
 
@@ -224,7 +236,12 @@ def main() -> None:
     p.add_argument("action", choices=["run", "build", "stop"])
     p.add_argument("run_dir", nargs="?")
     p.add_argument("persona", nargs="?")
-    p.add_argument("--mode", choices=["native", "container"], default="container")
+    p.add_argument("--mode", choices=["native", "container"], help="padrão: container com claude, native com os demais")
+    p.add_argument(
+        "--provider", default=os.environ.get("RI_PROVIDER", "claude"),
+        help="agente que executa as etapas com modelo (veja `ri providers`)",
+    )  # fmt: skip
+    p.add_argument("--allow-shell", action="store_true", help="aceita um provider que não desliga o shell")
     p.add_argument(
         "--humanize", action="store_true", help="passada de estilo em Haiku (a skill usa a humanizer no host)"
     )
@@ -235,6 +252,9 @@ def main() -> None:
     p.add_argument("--out", help="pasta de destino (padrão: <dados>/dist)")
     p.add_argument("--mode", choices=["share", "internal"], default="share")
     p.set_defaults(func=_cmd_export)
+
+    p = sub.add_parser("providers", help="lista os agentes que podem executar as etapas com modelo")
+    p.set_defaults(func=lambda _: print(providers.render_list()) or 0)
 
     p = sub.add_parser("paths", help="mostra onde ficam o código e os dados")
     p.add_argument("--persona", help="imprime só a pasta dessa persona")

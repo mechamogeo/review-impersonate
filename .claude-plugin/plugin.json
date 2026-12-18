@@ -1,6 +1,6 @@
 {
   "name": "review-impersonate",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Simula a revisão de código que uma pessoa do time faria numa MR do GitLab, com perfis derivados dos comentários reais dela, SAST (Semgrep) e DAST opcional (ZAP).",
   "author": {
     "name": "Geovani França"

@@ -38,6 +38,7 @@ from pydantic import BaseModel, ValidationError
 from . import paths
 from .catalog import load_catalog
 from .models import Advice, Candidates, Effort, FindingsFile, ModelName, Review
+from .providers import CLAUDE, ISOLATION_TEXT, Provider, build_argv, get_provider
 from .scan import ScanFile
 
 Mode = Literal["native", "container"]
@@ -50,13 +51,18 @@ EGRESS_NAME = "ri-egress"
 TOKEN_FILE = Path.home() / ".config" / "review-impersonate" / "oauth-token"
 SECRET_GLOBS = ("**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/id_rsa*", "**/credentials*.json")
 
-NO_SHELL_NOTE = """
+NOTE_TITLE = """
 
 ## Nesta execução (modo sandbox)
 
-Não há Bash nem rede. Leia com Read, Grep e Glob e grave com Write.
+"""
+NOTE_CLAUDE = """Não há Bash nem rede. Leia com Read, Grep e Glob e grave com Write.
 Onde as instruções acima falam em `jq`, `cat` ou Bash, use essas ferramentas.
-A pasta `brief/` dentro de `run_dir` traz o que você precisa já recortado:
+"""
+NOTE_OTHER = """Não rode comandos de shell nem acesse a rede. {file_tools}
+Onde as instruções acima falam em `jq`, `cat` ou Bash, leia ou grave o arquivo diretamente.
+"""
+NOTE_COMMON = """A pasta `brief/` dentro de `run_dir` traz o que você precisa já recortado:
 `brief/mr.json` (título, descrição, pipeline), `brief/discussions.json` (o que já
 foi apontado), `brief/scan.json` (achados dos scanners, com `must_dispose`) e
 `brief/candidates.<grupo>.json` (regras do grupo com o roteiro
@@ -67,9 +73,15 @@ Nunca copie o valor de um segredo, chave ou token para a sua saída: cite só `a
 """
 
 
+def step_note(provider: Provider) -> str:
+    head = NOTE_CLAUDE if provider.builtin else NOTE_OTHER.format(file_tools=provider.file_tools_note)
+    return NOTE_TITLE + head + NOTE_COMMON
+
+
 class StepResult(BaseModel):
     label: str
     model: ModelName
+    provider_model: str | None = None
     effort: Effort | None = None
     ok: bool
     seconds: float
@@ -89,6 +101,8 @@ class TriageFile(BaseModel):
 class SandboxReport(BaseModel):
     mode: Mode
     persona: str
+    provider: str = "claude"
+    isolation: str = "sem-shell-sem-rede"
     steps: list[StepResult] = []
     complexity: str | None = None
     final_model: str | None = None
@@ -106,6 +120,7 @@ class Context(BaseModel):
     worktree: Path | None
     siblings: list[Path]
     home: Path
+    provider: Provider = CLAUDE
 
     def readable(self) -> list[Path]:
         dirs = [
@@ -185,9 +200,9 @@ def prepare_brief(run_dir: Path) -> Candidates:
     return candidates
 
 
-def agent_instructions(name: str) -> str:
+def agent_instructions(name: str, provider: Provider = CLAUDE) -> str:
     text = (paths.root() / "agents" / f"{name}.md").read_text()
-    return re.sub(r"\A---\n.*?\n---\n", "", text, count=1, flags=re.DOTALL) + NO_SHELL_NOTE
+    return re.sub(r"\A---\n.*?\n---\n", "", text, count=1, flags=re.DOTALL) + step_note(provider)
 
 
 # ---------------------------------------------------------------- comando
@@ -286,7 +301,39 @@ def stop_container_runtime() -> None:
 # ---------------------------------------------------------------- etapas
 
 
+def _run_other(ctx: Context, label: str, model: ModelName, effort: Effort | None, prompt: str) -> StepResult:
+    """Etapa num agente que não é o Claude Code: vale o código de saída, e a saída é conferida por quem chamou."""
+    provider = ctx.provider
+    argv, stdin_text = build_argv(
+        provider, prompt=prompt, tier=model, effort=effort, run_dir=ctx.run_dir, read_dirs=ctx.readable()
+    )
+    env = {
+        **os.environ, **provider.env,
+        "RI_STEP": label, "RI_RUN_DIR": str(ctx.run_dir), "RI_MODEL_TIER": model,
+    }  # fmt: skip
+    started = time.monotonic()
+    base = {"label": label, "model": model, "effort": effort, "provider_model": provider.model_for(model)}
+    try:
+        proc = subprocess.run(
+            argv, cwd=ctx.run_dir, env=env, capture_output=True, text=True, timeout=STEP_TIMEOUT_S,
+            input=stdin_text, stdin=None if stdin_text is not None else subprocess.DEVNULL,
+        )  # fmt: skip
+    except subprocess.TimeoutExpired:
+        return StepResult(**base, ok=False, seconds=STEP_TIMEOUT_S, note="timeout")
+    except FileNotFoundError:
+        return StepResult(**base, ok=False, seconds=0, note=f"comando '{argv[0]}' não encontrado no PATH")
+    seconds = round(time.monotonic() - started, 1)
+    (ctx.run_dir / "sandbox").mkdir(exist_ok=True)
+    (ctx.run_dir / "sandbox" / f"{label}.stdout.log").write_text(proc.stdout)
+    if proc.stderr.strip():
+        (ctx.run_dir / "sandbox" / f"{label}.stderr.log").write_text(proc.stderr)
+    note = "" if proc.returncode == 0 else ((proc.stderr or proc.stdout).strip()[-300:] or f"rc={proc.returncode}")
+    return StepResult(**base, ok=proc.returncode == 0, seconds=seconds, note=note)
+
+
 def run_step(ctx: Context, mode: Mode, label: str, model: ModelName, effort: Effort | None, prompt: str) -> StepResult:
+    if not ctx.provider.builtin:
+        return _run_other(ctx, label, model, effort, prompt)
     inner = claude_args(ctx, model, effort, prompt)
     env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
     command = inner
@@ -380,9 +427,39 @@ def humanize_guard(before: Review, after: Review) -> Review:
     return after.model_copy(update={"comments": kept})
 
 
-def run(run_dir: Path, persona: str, mode: Mode, *, humanize: bool = False) -> SandboxReport:
-    ctx = load_context(run_dir)
-    report = SandboxReport(mode=mode, persona=persona)
+def resolve(provider_name: str, mode: Mode | None, allow_shell: bool) -> tuple[Provider, Mode]:
+    """Confere a combinação de provider, modo e isolamento antes de gastar qualquer chamada."""
+    provider = get_provider(provider_name)
+    if mode is None:
+        mode = "container" if provider.builtin else "native"
+    if mode == "container" and not provider.builtin:
+        raise ValueError(
+            f"o modo container só existe para o provider 'claude'. Com '{provider.name}', use --mode native: "
+            "a imagem, a rede com saída restrita e o token são do Claude Code."
+        )
+    if not provider.installed():
+        raise ValueError(f"o comando '{provider.binary()}' do provider '{provider.name}' não está no PATH")
+    if provider.allows_shell and not allow_shell:
+        raise ValueError(
+            f"o provider '{provider.name}' não consegue impedir o agente de rodar comandos de shell, e o título, "
+            "a descrição e o diff de uma MR são texto escrito por terceiros. Se você aceita esse risco para esta "
+            "MR, repita com --allow-shell."
+        )
+    return provider, mode
+
+
+def run(
+    run_dir: Path,
+    persona: str,
+    mode: Mode | None = None,
+    *,
+    humanize: bool = False,
+    provider: str = "claude",
+    allow_shell: bool = False,
+) -> SandboxReport:
+    chosen, mode = resolve(provider, mode, allow_shell)
+    ctx = load_context(run_dir).model_copy(update={"provider": chosen})
+    report = SandboxReport(mode=mode, persona=persona, provider=chosen.name, isolation=chosen.isolation)
     candidates = prepare_brief(run_dir)
     if mode == "container":
         ensure_container_runtime()
@@ -395,7 +472,7 @@ def run(run_dir: Path, persona: str, mode: Mode, *, humanize: bool = False) -> S
     # 1. triagem (Haiku)
     _with_retry(
         ctx, mode, report, "triagem", "haiku", None,
-        agent_instructions("ri-triage") + _params(**base, dast="se não houver dast.json, use []"),
+        agent_instructions("ri-triage", chosen) + _params(**base, dast="se não houver dast.json, use []"),
         [(run_dir / "triage.json", TriageFile)],
     )  # fmt: skip
 
@@ -404,7 +481,7 @@ def run(run_dir: Path, persona: str, mode: Mode, *, humanize: bool = False) -> S
 
     def investigate(groups: list[str], model: ModelName, effort: Effort | None, hints: str = "") -> bool:
         label = f"investigacao.{'+'.join(groups)}" + (".sonnet" if model != "haiku" else "")
-        prompt = agent_instructions("ri-investigator") + _params(
+        prompt = agent_instructions("ri-investigator", chosen) + _params(
             **base, groups=", ".join(groups), regras_e_roteiros=catalog_files(groups),
             saida=", ".join(f"findings.{g}.json" for g in groups), hints=hints or "(nenhuma)",
         )  # fmt: skip
@@ -434,7 +511,7 @@ def run(run_dir: Path, persona: str, mode: Mode, *, humanize: bool = False) -> S
     # 3. conselho (Sonnet, effort baixo)
     _with_retry(
         ctx, mode, report, "conselho", "sonnet", "low",
-        agent_instructions("ri-advisor") + _params(**base),
+        agent_instructions("ri-advisor", chosen) + _params(**base),
         [(run_dir / "advisor.json", Advice)],
     )  # fmt: skip
     advisor_file = run_dir / "advisor.json"
@@ -476,7 +553,7 @@ def run(run_dir: Path, persona: str, mode: Mode, *, humanize: bool = False) -> S
     persona_dir = paths.persona_dir(persona)
     _with_retry(
         ctx, mode, report, "fecho", final_model, final_effort,
-        agent_instructions("ri-verifier")
+        agent_instructions("ri-verifier", chosen)
         + _params(
             **base, persona_yaml=persona_dir / "persona.yaml", voice_md=persona_dir / "voice.md",
             escrita_md=home / "rules" / "escrita.md",
@@ -517,13 +594,22 @@ def run(run_dir: Path, persona: str, mode: Mode, *, humanize: bool = False) -> S
 
 
 def render(report: SandboxReport) -> str:
-    lines = [f"modo {report.mode} | persona {report.persona} | subiu até {report.highest_model()}"]
+    lines = [
+        f"provider {report.provider} | modo {report.mode} | persona {report.persona} "
+        f"| subiu até {report.highest_model()}",
+        f"isolamento: {ISOLATION_TEXT.get(report.isolation, report.isolation)}",
+    ]
     for step in report.steps:
         tokens = f"{step.input_tokens or 0}+{step.output_tokens or 0} tok" if step.input_tokens else "-"
         cost = f"${step.cost_usd:.3f}" if step.cost_usd is not None else "-"
         effort = f"/{step.effort}" if step.effort else ""
         status = "ok " if step.ok else "ERRO"
-        lines.append(f"  {status} {step.label:<42} {step.model}{effort:<8} {step.seconds:>6}s {tokens:>18} {cost}")
+        model = (
+            step.model
+            if not step.provider_model or step.provider_model == step.model
+            else (f"{step.model}={step.provider_model}")
+        )
+        lines.append(f"  {status} {step.label:<42} {model}{effort:<8} {step.seconds:>6}s {tokens:>18} {cost}")
         if step.note:
             lines.append(f"       {step.note}")
     if report.complexity:

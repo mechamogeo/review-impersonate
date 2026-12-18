@@ -8,11 +8,12 @@ argument-hint: "[as:<usuario>] mr:<url-da-mr> [sandbox:native|container] [target
 
 Argumentos recebidos: `$ARGUMENTS`
 
-Formato: `[as:<usuario>] mr:<url> [sandbox:native|container] [target:<url>] [version:<n>] [-- <pedido adicional>]`
+Formato: `[as:<usuario>] mr:<url> [sandbox:native|container] [provider:<nome>] [target:<url>] [version:<n>] [-- <pedido adicional>]`
 
 - `as` — nome de uma persona instalada (ex.: `nome.sobrenome`). Sem `as`, usa `padrao`: todas as regras com o mesmo peso e voz neutra.
 - `mr` — URL da merge request no GitLab. Obrigatório.
 - `sandbox` — roda a fase com modelo isolada (ver "Modo sandbox").
+- `provider` — agente de linha de comando que executa as etapas com modelo no modo sandbox. O padrão é `claude`. `"$RI_HOME/bin/ri" providers` lista os disponíveis.
 - `target` — URL de um ambiente local/dev/stg para o DAST passivo. Sem isso, vale o alvo do projeto em `targets.yaml`; sem nenhum dos dois, o DAST não roda e o relatório diz isso.
 - `version` — revisar a N-ésima versão da MR (1 = como foi aberta). Serve para comparar com a revisão real.
 - `-- <texto>` — tudo depois de `--` (ou de `pedido:`) é um pedido adicional para esta revisão: contexto da MR, o que olhar com mais cuidado, o que ignorar. Exemplos: `-- foca no retry e no 503, o resto já foi revisado`, `-- olha também os segredos que já existiam no application.yml`. Grave o texto, sem alterar, em `$RUN/request.md` logo depois do `ri-fetch-mr`. Os agentes leem esse arquivo. Sem pedido, não crie o arquivo.
@@ -82,11 +83,19 @@ orquestra a mesma escada sem LLM no meio e roda cada etapa isolada (sem Bash,
 sem rede, lendo só o checkout, os vizinhos e as regras, gravando só em `$RUN`):
 
 ```bash
-"$RI_HOME/bin/ri" sandbox run "$RUN" "<as>" --mode <native|container>
+"$RI_HOME/bin/ri" sandbox run "$RUN" "<as>" --mode <native|container> [--provider <nome>]
 ```
 
 - `native`: usa o login atual; o limite é o modo restrito do Claude Code.
 - `container`: Docker, rede interna com proxy que só libera a Anthropic, sem credencial do GitLab. Precisa do token de `claude setup-token` em `~/.config/review-impersonate/oauth-token` ou em `CLAUDE_CODE_OAUTH_TOKEN`.
+
+Com `provider:` diferente de `claude`, o modo é sempre `native` e o isolamento é o que aquele
+agente oferece; o relatório do comando diz qual é. Se o comando recusar por causa de shell, não
+acrescente `--allow-shell` por conta própria: explique o risco ao usuário e só use se ele pedir.
+
+**Se você não é o Claude Code** (outro agente lendo esta skill): os subagentes `ri-*` dos passos 2 a
+4 não existem para você. Faça o passo 1, rode o modo sandbox com `--provider` igual ao seu agente e
+`--humanize`, e siga para o passo 6.
 
 Depois dele, faça o passo 5 (humanizar, no host, com a skill `humanizer`) e o passo 6. Use o modo sandbox sempre que a MR for de
 outra pessoa ou de um repositório que você não conhece.
