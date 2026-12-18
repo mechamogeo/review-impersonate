@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# ri — CLI Python do projeto (route, stats, check, validate, db, export, import, paths), via uv.
+ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+exec env RI_HOME="$ROOT" uv run --quiet --locked --project "$ROOT" ri "$@"

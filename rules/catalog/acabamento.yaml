@@ -1,0 +1,91 @@
+# Acabamento: experiência no front, acessibilidade, limpeza e apontamentos
+# previsíveis do Sonar. Quase tudo aqui sai como "sugestão leve" ou "nit".
+group: acabamento
+category: acabamento
+rules:
+  - id: RI-UX-001
+    name: Foco, teclado e leitor de tela
+    kind: investigation
+    severity: minor
+    when:
+      paths: ["*.vue", "*.html", "*.tsx", "*.jsx"]
+      added: ['v-if', 'v-show', 'tabindex', 'aria-', 'role=', 'title=', '<output', 'focus\(', '\$nextTick', 'disabled']
+    check: |
+      1. Elemento que sai do DOM enquanto tem o foco: para onde o foco vai?
+      2. Informação importante só em `title` não aparece no teclado nem no mobile. Os vizinhos usam outro padrão?
+      3. Elemento que deveria receber foco existe em todos os estados (inclusive erro)?
+    ask: "Quando <componente> entra, o foco estava em <botão> que sai do DOM. Que tal dar foco no título?"
+
+  - id: RI-UX-002
+    name: Tela de erro sem saída ou com ação que não resolve
+    kind: investigation
+    severity: major
+    when:
+      paths: ["*.vue", "*.ts", "*.js", "*.tsx", "*.jsx"]
+      added: ['catch', 'error', 'erro', 'retry', 'Tentar novamente', 'case \d{3}', 'default:', 'defineAsyncComponent', 'import\(', 'v-show="success', 'onError']
+    check: |
+      1. Para cada estado de erro novo: quais ações a pessoa tem? Alguma leva a um resultado diferente?
+      2. Erro permanente com botão de retry; erro em que o retry repete o mesmo pedido.
+      3. Falha de carregamento de chunk (aba aberta durante deploy): existe tratamento ou fica tela em branco?
+      4. Depois de um bloqueio, o próximo passo esperado está disponível (ex.: "Nova venda")?
+    ask: "Com <erro>, a pessoa fica só com <ação> e cada clique dá o mesmo erro. Qual é o próximo passo esperado?"
+
+  - id: RI-UX-003
+    name: O que aparece na tela não bate com o que a descrição promete
+    kind: investigation
+    severity: minor
+    when:
+      paths: ["*.vue", "*.ts", "*.js"]
+      added: ['format', 'toFixed', 'Intl\.', 'Math\.round', 'toLocaleString', 'NumberFormat']
+    check: |
+      1. A descrição promete um formato (sem centavos, arredondado)? Ache onde isso é garantido no código.
+      2. O valor vem do back com contrato (inteiro) ou pode vir fracionário?
+      3. Entrada inesperada (texto, null) vira "NaN" na tela?
+    ask: "Não achei arredondamento no caminho. Com <valor fracionário> sai com centavos; é o esperado?"
+
+  - id: RI-CLN-001
+    name: Sobra deixada pela própria mudança
+    kind: investigation
+    severity: info
+    when:
+      paths: ["*"]
+      removed: ['import ', 'require\(', 'new \w+\(', '\w+\(']
+      added: ['private \w+ \w+;', '@param', 'const \w+ = ']
+    check: |
+      1. Campo de DTO recebido e nunca lido; parâmetro que ninguém usa.
+      2. Constante/enum/opção cujo único uso foi removido neste MR.
+      3. Constante nova que repete outra já existente.
+      4. Chamada ao overload marcado como @Deprecated neste mesmo MR.
+      Só vale comentar o que este MR tornou órfão. Dívida antiga fica de fora, ou sai como "pode ficar para outro MR".
+    ask: "Com a remoção de <X>, <Y> ficou sem uso. Que tal remover junto?"
+
+  - id: RI-CLN-002
+    name: Apontamento previsível do Sonar
+    kind: pattern
+    severity: info
+    when:
+      paths: ["*.java", "*.kt", "*.js", "*.ts", "*.vue", "pom.xml", "package.json"]
+      added: ['catch\s*\([^)]*\)\s*\{\s*\}', 'static \w+ \w+ = ', '&& \w+\.\w+\b', 'public static \w+ \w+;', 'import com\.google\.common']
+    check: |
+      1. `catch` vazio (S2486), encadeamento que caberia em `?.` (S6582), `static` mutável só para teste,
+         log-e-relança (S2139).
+      2. Dependência usada no código que chega só por transitividade (não declarada no pom/package.json).
+      3. Ramo novo sem teste que derruba a cobertura do código novo.
+      Cite o id da regra do Sonar quando souber. Se o quality gate já barrou, ele costuma subir o commit
+      com o ajuste e avisar o autor, em vez de só comentar.
+    ask: "Detalhe menor: isso tende a virar apontamento do Sonar (<regra>). Que tal <ajuste>?"
+
+  - id: RI-SCP-001
+    name: Ponto fora do diff, mas causado ou exposto por ele
+    kind: investigation
+    severity: info
+    when:
+      always: true
+    check: |
+      Não é uma busca própria: é o destino dos pontos que os outros grupos acharem FORA das linhas alteradas.
+      1. Se o MR causa o problema (remove o único chamador, muda quem consome): comentário geral citando
+         `arquivo:linha`, dizendo "fora do diff".
+      2. Se já existia antes do MR: diga isso com todas as letras ("não é regressão do MR, já é assim na
+         master") e ofereça "aqui mesmo ou num MR separado".
+      3. Sugestão de separar em outro MR quando o diff mistura correção com mudança de navegação/escopo.
+    ask: "Um ponto fora do diff, que já existia antes do MR, mas que talvez valha aproveitar agora."

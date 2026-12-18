@@ -1,0 +1,96 @@
+# Mudança de comportamento e falha silenciosa.
+# Padrão comum: o diff está certo no arquivo, mas muda o que acontece com
+# quem chama, ou cria um caminho em que algo para de funcionar sem erro visível.
+group: comportamento
+category: comportamento
+rules:
+  - id: RI-BEH-001
+    name: Status ou exceção novos mudam o comportamento de quem chama
+    kind: investigation
+    severity: major
+    when:
+      paths: ["*.java", "*.kt", "*.js", "*.ts", "*.py", "*.vue"]
+      added: ['throw new \w+', 'raise \w+', 'status\((4|5)\d\d\)', 'HttpStatus\.\w+', 'Response\.status', 'ResponseEntity\.status', '\b(4\d\d|5\d\d)\b.*(return|respond|status)', 'case (4|5)\d\d']
+    check: |
+      1. Para cada status/exceção novo ou alterado, liste quem chama (no repo e nos repositórios irmãos).
+      2. Siga o que cada chamador faz com o resultado novo: propaga, trata, repete, cai em `default`?
+      3. Procure o caso em que um erro de entrada vira 500, um 4xx é reentregue por fila, um 200 faz o
+         chamador parar de tentar, ou um status novo cai num `default` genérico do front.
+      4. Compare com o que a descrição do MR e a doc da API dizem que acontece.
+    ask: "Qual é o comportamento desejado para <caso>? O <chamador> trata esse retorno?"
+
+  - id: RI-BEH-002
+    name: Endurecer autenticação pode derrubar consumidor legítimo sem ninguém ver
+    kind: investigation
+    severity: major
+    when:
+      paths: ["*.java", "*.kt", "*.js", "*.ts", "*.py", "*.xml", "*.yml", "*.yaml"]
+      added: ['RolesAllowed', 'DenyAll', 'PermitAll', 'AuthFilter', 'verifyToken', 'addUrlPatterns', 'url-pattern', 'allowlist', 'allowed.?hosts', 'isAdmin', 'requireAuth', 'authenticated\(']
+    check: |
+      1. Liste as rotas que passam a exigir auth, papel ou allowlist.
+      2. Para cada uma, ache os chamadores reais: front, job agendado, outro serviço, rota no gateway de API.
+      3. Verifique como cada chamador se autentica hoje (cookie, token de usuário, token servidor a servidor).
+      4. Se não der para provar pelo código, a pergunta é: os logs do gateway dos últimos 30 dias mostram
+         quem chama? Peça para citar o resultado na descrição.
+    ask: "Alguém ainda chama <rota> sem <credencial>? Vale conferir nos logs do gateway antes do deploy."
+
+  - id: RI-BEH-003
+    name: Remoção de rota, fallback ou código com dependente fora do diff
+    kind: investigation
+    severity: major
+    when:
+      paths: ["*"]
+      removed: ['@(Path|GetMapping|PostMapping|PutMapping|DeleteMapping|RequestMapping)', 'router\.(get|post|put|delete)', 'app\.(get|post|put|delete)', 'fallback', 'orElse', 'export (default|const|function)']
+      deleted_file: true
+    check: |
+      1. Para cada rota/arquivo/fallback removido, procure quem dependia dele fora do diff: push subscription,
+         cron, fila, rota de gateway, link interno, mock de teste, fixture, opção de função.
+      2. Procure o que ficou órfão por causa da remoção (constante, template, teste, opção de API, entrada de mapa).
+      3. Se a remoção tira um fallback, descreva o que passa a acontecer no caso em que o fallback atuava.
+    ask: "Dá para confirmar que nada mais aponta para <item removido> (subscription, job, gateway)?"
+
+  - id: RI-BEH-004
+    name: Mudança sem flag atinge mais do que o piloto ou o escopo descrito
+    kind: investigation
+    severity: major
+    when:
+      paths: ["*.java", "*.kt", "*.js", "*.ts", "*.vue", "*.py"]
+      added: ['flag', 'toggle', 'configcat', 'isEnabled', 'piloto', 'feature', 'enabled']
+      mr: ['piloto', 'flag', 'toggle', 'rollout']
+    check: |
+      1. Separe o que está atrás da flag do que muda para todo mundo no momento do deploy.
+      2. Para o que não tem flag: quais fluxos, origens e registros já existentes em prod são atingidos?
+      3. Confira se registros antigos (campo novo nulo) mudam de comportamento na primeira edição.
+      4. Compare com o escopo que o card e a descrição declaram.
+    ask: "Essa parte vale para prod fora do piloto. É intencional? Se for, vale registrar na descrição."
+
+  - id: RI-SIL-001
+    name: Configuração errada ou ausente cai em default e o serviço sobe verde
+    kind: investigation
+    severity: major
+    when:
+      paths: ["*.java", "*.kt", "*.js", "*.ts", "*.py", "*.yml", "*.yaml", "*.properties", "*.env*", "pom.xml", "*.gradle*", "package.json"]
+      added: ['\$\{[A-Z_]+(:[^}]*)?\}', 'process\.env\.', 'os\.environ', 'getenv', '@Value\(', 'required\s*=\s*false', 'DEFAULT_', '\|\|\s*[''"]', 'spring[.-]boot', '<version>', 'catch\s*\(']
+    check: |
+      1. Para cada variável, propriedade ou dependência de config: o que acontece se faltar, vier vazia
+         (`""` declarado no ConfigMap) ou tiver o nome antigo?
+      2. O valor default é o comportamento seguro ou o permissivo?
+      3. Quem engole o erro depois (handler de cache, catch amplo, health que não olha o recurso)?
+         Se alguém engole, o sintoma é silencioso: descreva o que para de funcionar e como alguém perceberia.
+      4. Em upgrade de framework, confira renomeação de propriedades (ex.: SPRING_REDIS_* → SPRING_DATA_REDIS_*).
+    ask: "Se <VAR> faltar ou vier vazia em algum ambiente, cai em <default>. É o comportamento esperado?"
+
+  - id: RI-SIL-002
+    name: Controle que abre (fail-open) justamente quando importa
+    kind: investigation
+    severity: major
+    when:
+      paths: ["*.java", "*.kt", "*.js", "*.ts", "*.py"]
+      added: ['fail.?open', 'catch\s*\(', 'except\b', 'rate.?limit', 'recaptcha', 'antifraude', 'blacklist', 'Executor', 'ThreadPool', 'CompletableFuture', 'timeout', 'liberar?', 'shadow']
+    check: |
+      1. Identifique controles (antifraude, rate limit, captcha, checagem de restritos) e o que fazem em erro,
+         timeout ou saturação.
+      2. Se liberam em falha: um atacante ou um pico de carga consegue provocar essa falha de propósito?
+      3. O log/métrica distingue "passou porque é legítimo" de "passou porque o controle falhou"?
+      4. Existe alerta para o controle parado? Se o card pede medição/alerta, foi entregue?
+    ask: "Com <pool cheio | fornecedor fora | token errado> a checagem libera. Como alguém percebe que ela parou?"

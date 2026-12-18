@@ -1,0 +1,256 @@
+"""CLI `ri`: as etapas do review-impersonate que não usam modelo."""
+
+import argparse
+import subprocess
+import sys
+from pathlib import Path
+
+from pydantic import ValidationError
+
+from . import db, export, paths, sandbox, scan, stats
+from .catalog import check_persona_against_catalog, list_personas, load_catalog, load_persona
+from .models import Advice, FindingsFile, Review
+from .route import write_candidates
+
+
+def _cmd_route(args: argparse.Namespace) -> int:
+    candidates = write_candidates(Path(args.run_dir).resolve(), args.persona)
+    groups = ", ".join(f"{g}={len(ids)}" for g, ids in candidates.groups.items())
+    print(
+        f"{candidates.rules_selected}/{candidates.rules_total} regras em {len(candidates.groups)} grupo(s): "
+        f"{groups}. Teto de comentários: {candidates.max_comments}",
+        file=sys.stderr,
+    )
+    return 0
+
+
+def _cmd_stats(args: argparse.Namespace) -> int:
+    result = stats.compute(args.user)
+    print(result.model_dump_json(indent=2) if args.json else stats.render(result))
+    return 0
+
+
+def _cmd_check(_: argparse.Namespace) -> int:
+    catalog = load_catalog()
+    print(f"catálogo: {len(catalog)} regras válidas")
+    status = 0
+    for name in list_personas():
+        persona = load_persona(name)
+        missing = check_persona_against_catalog(persona, catalog)
+        active = sum(1 for w in persona.rules.values() if w > 0)
+        print(f"persona {name}: {active} regras ativas" + (f"; FORA DO CATÁLOGO: {missing}" if missing else ""))
+        status |= bool(missing)
+    return status
+
+
+def _cmd_scan(args: argparse.Namespace) -> int:
+    result = scan.merge(Path(args.run_dir).resolve())
+    print(scan.render(result), file=sys.stderr)
+    return 0
+
+
+def _cmd_validate(args: argparse.Namespace) -> int:
+    """Confere a saída dos agentes de uma execução contra os modelos."""
+    run = Path(args.run_dir).resolve()
+    catalog = load_catalog()
+    status = 0
+    for file in sorted(run.glob("findings.*.json")):
+        try:
+            doc = FindingsFile.model_validate_json(file.read_text())
+        except ValidationError as error:
+            print(f"INVÁLIDO {file.name}: {error.error_count()} erro(s)\n{error}")
+            status = 1
+            continue
+        unknown = sorted({f.rule for f in doc.findings if f.rule not in catalog})
+        print(f"ok {file.name}: {len(doc.findings)} achado(s), {len(doc.discarded)} descartado(s)"
+              + (f"; regra desconhecida: {unknown}" if unknown else ""))  # fmt: skip
+        status |= bool(unknown)
+    scan_file = run / "scan.json"
+    if scan_file.exists() and list(run.glob("findings.*.json")):
+        required = {f.id for f in scan.ScanFile.model_validate_json(scan_file.read_text()).findings}
+        disposed: set[str] = set()
+        for file in run.glob("findings.*.json"):
+            try:
+                disposed |= {d.scan_id for d in FindingsFile.model_validate_json(file.read_text()).scanner_dispositions}
+            except ValidationError:
+                continue
+        missing = sorted(required - disposed, key=lambda x: int(x[1:]))
+        print(f"scanner: {len(required)} achado(s) exigem disposição, {len(required & disposed)} respondido(s)"
+              + (f"; SEM DISPOSIÇÃO: {missing}" if missing else ""))  # fmt: skip
+        status |= bool(missing)
+    for leak in scan.leaked_secrets(run):
+        print(f"SEGREDO NA SAÍDA: {leak}")
+        status = 1
+    advisor_file = run / "advisor.json"
+    if advisor_file.exists():
+        try:
+            advice = Advice.model_validate_json(advisor_file.read_text())
+            counts = {
+                v: sum(1 for x in advice.verdicts if x.verdict == v) for v in ("confirmado", "derrubado", "escalar")
+            }
+            print(
+                f"ok advisor.json: complexidade {advice.complexity}, {counts}, "
+                f"{len(advice.reinvestigar)} a reinvestigar, "
+                f"fecho em {advice.final_model}/{advice.final_effort}"
+            )
+        except ValidationError as error:
+            print(f"INVÁLIDO advisor.json:\n{error}")
+            status = 1
+    review_file = run / "review.json"
+    if review_file.exists():
+        try:
+            review = Review.model_validate_json(review_file.read_text())
+            print(f"ok review.json: veredito {review.verdict}, {len(review.comments)} comentário(s)")
+            if scan_file.exists():
+                required = {f.id for f in scan.ScanFile.model_validate_json(scan_file.read_text()).findings}
+                missing = sorted(required - {d.scan_id for d in review.scanner}, key=lambda x: int(x[1:]))
+                if missing:
+                    print(f"review.json não traz a disposição dos achados de scanner: {missing}")
+                    status = 1
+        except ValidationError as error:
+            print(f"INVÁLIDO review.json:\n{error}")
+            status = 1
+    return status
+
+
+def _cmd_db(args: argparse.Namespace) -> int:
+    con = db.connect()
+    if args.action == "init":
+        print("ok")
+    elif args.action == "load-rules":
+        rules, weights = db.load_rules(con)
+        print(f"{rules} regras; {weights} pesos de persona")
+    elif args.action == "load-corpus":
+        print(f"{db.load_corpus(con, args.arg[0])} comentários de {args.arg[0]}")
+    elif args.action == "load-run":
+        print(f"execução {db.load_run(con, Path(args.arg[0]).resolve())} registrada")
+    elif args.action == "similar":
+        limit = int(args.arg[2]) if len(args.arg) > 2 else 5
+        for mr, file, line, snippet, score in db.similar(con, args.arg[0], args.arg[1], limit):
+            print(f"[{score}] {mr} {file or '(geral)'}:{line or '-'}\n  {snippet!r}\n")
+    elif args.action == "sql":
+        result = con.execute(args.arg[0])
+        if result.description:
+            print("\t".join(col[0] for col in result.description))
+            for row in result.fetchall():
+                print("\t".join("" if v is None else str(v) for v in row))
+    return 0
+
+
+def _cmd_paths(args: argparse.Namespace) -> int:
+    """Onde ficam o código e os dados. Com --persona, só a pasta daquela persona (para os agentes lerem)."""
+    if args.persona:
+        folder = paths.persona_dir(args.persona)
+        if not (folder / "persona.yaml").exists():
+            known = ", ".join(list_personas()) or "(nenhuma)"
+            raise FileNotFoundError(f"persona '{args.persona}' não existe. Disponíveis: {known}")
+        print(folder)
+        return 0
+    rows = {
+        "codigo": paths.root(), "dados": paths.data_root(), "personas": paths.personas_dir(),
+        "runs": paths.runs_dir(), "corpus": paths.data_root() / "corpus", "banco": paths.db_path(),
+        "pacotes": paths.dist_dir(), "alvos_dast": paths.targets_file(),
+    }  # fmt: skip
+    for key, value in rows.items():
+        print(f"{key}={value}")
+    return 0
+
+
+def _cmd_export(args: argparse.Namespace) -> int:
+    out = Path(args.out).resolve() if args.out else paths.dist_dir()
+    pack = export.export_pack(args.user, out, args.mode)
+    print(pack)
+    if args.mode == "share":
+        print(
+            "modo share: exemplos internos removidos. O guia de voz ainda cita trechos reais com nomes "
+            "de classes; revise antes de enviar para fora da empresa.",
+            file=sys.stderr,
+        )
+    return 0
+
+
+def _cmd_import(args: argparse.Namespace) -> int:
+    print(export.import_pack(Path(args.pack).resolve(), force=args.force))
+    return 0
+
+
+def _cmd_sandbox(args: argparse.Namespace) -> int:
+    if args.action == "stop":
+        sandbox.stop_container_runtime()
+        print("proxy e rede do sandbox removidos")
+        return 0
+    if args.action == "build":
+        sandbox.ensure_container_runtime()
+        print("imagens, rede interna e proxy de saída prontos")
+        return 0
+    if not args.run_dir or not args.persona:
+        raise ValueError("uso: ri sandbox run <run_dir> <persona> [--mode native|container]")
+    report = sandbox.run(Path(args.run_dir).resolve(), args.persona, args.mode, humanize=args.humanize)
+    print(sandbox.render(report))
+    return 0 if report.verdict else 1
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="ri", description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("route", help="regras do catálogo que se aplicam ao diff")
+    p.add_argument("run_dir")
+    p.add_argument("persona")
+    p.set_defaults(func=_cmd_route)
+
+    p = sub.add_parser("stats", help="números do corpus de uma pessoa")
+    p.add_argument("user")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=_cmd_stats)
+
+    p = sub.add_parser("check", help="valida catálogo e personas")
+    p.set_defaults(func=_cmd_check)
+
+    p = sub.add_parser("scan", help="unifica os achados de scanner da execução em scan.json")
+    p.add_argument("run_dir")
+    p.set_defaults(func=_cmd_scan)
+
+    p = sub.add_parser("validate", help="valida a saída dos agentes de uma execução")
+    p.add_argument("run_dir")
+    p.set_defaults(func=_cmd_validate)
+
+    p = sub.add_parser("db", help="banco DuckDB local")
+    p.add_argument("action", choices=["init", "load-rules", "load-corpus", "load-run", "similar", "sql"])
+    p.add_argument("arg", nargs="*")
+    p.set_defaults(func=_cmd_db)
+
+    p = sub.add_parser("sandbox", help="roda a fase com modelo isolada (sem Bash, sem credenciais)")
+    p.add_argument("action", choices=["run", "build", "stop"])
+    p.add_argument("run_dir", nargs="?")
+    p.add_argument("persona", nargs="?")
+    p.add_argument("--mode", choices=["native", "container"], default="container")
+    p.add_argument(
+        "--humanize", action="store_true", help="passada de estilo em Haiku (a skill usa a humanizer no host)"
+    )
+    p.set_defaults(func=_cmd_sandbox)
+
+    p = sub.add_parser("export", help="gera o pacote portátil de uma persona")
+    p.add_argument("user")
+    p.add_argument("--out", help="pasta de destino (padrão: <dados>/dist)")
+    p.add_argument("--mode", choices=["share", "internal"], default="share")
+    p.set_defaults(func=_cmd_export)
+
+    p = sub.add_parser("paths", help="mostra onde ficam o código e os dados")
+    p.add_argument("--persona", help="imprime só a pasta dessa persona")
+    p.set_defaults(func=_cmd_paths)
+
+    p = sub.add_parser("import", help="instala uma persona a partir de um pacote")
+    p.add_argument("pack")
+    p.add_argument("--force", action="store_true")
+    p.set_defaults(func=_cmd_import)
+
+    args = parser.parse_args()
+    try:
+        sys.exit(args.func(args))
+    except (FileNotFoundError, FileExistsError, ValueError, subprocess.CalledProcessError) as error:
+        sys.exit(f"erro: {error}")
+
+
+if __name__ == "__main__":
+    main()

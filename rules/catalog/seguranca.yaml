@@ -1,0 +1,152 @@
+# Autorização, exposição de dados e superfícies de entrada.
+# Os achados do SAST (Semgrep) entram neste grupo como insumo: o investigador
+# confirma no código se o apontamento é real antes de virar comentário.
+group: seguranca
+category: seguranca
+rules:
+  - id: RI-SEC-001
+    name: Autorização confere papel mas não confere posse do recurso
+    kind: investigation
+    severity: blocker
+    when:
+      paths: ["*.java", "*.kt", "*.js", "*.ts", "*.py"]
+      added: ['RolesAllowed', 'SERVICE', 'ADMIN', 'isAdmin', 'hasRole', 'require\w+', 'getUser\(', 'ownerId', '@Path\(', 'Mapping\(', 'router\.(get|post|put|delete)', 'PathParam', 'PathVariable']
+    check: |
+      1. Para cada rota nova ou com papel alterado, responda: quem consegue chamar, e sobre o recurso de quem?
+      2. Abra o filtro que protege a rota e veja o que ele aceita de fato (sessão de usuário comum? qualquer
+         app assinado? chave compartilhada?). Nome do filtro não é prova.
+      3. No caminho de chamada servidor a servidor, existe conferência de dono ou só busca por id?
+      4. Rotas sem chamador conhecido deveriam ter o papel mais restrito (ou sair).
+      5. Existe teste do caso negativo (usuário comum → 403, dono errado → 404)?
+    ask: "Com <papel>, o corpo confere o dono do <recurso>? Pelo que vi busca só pelo id."
+
+  - id: RI-SEC-002
+    name: Padrão de URL do filtro não casa com a rota real
+    kind: investigation
+    severity: major
+    when:
+      paths: ["*.java", "*.kt", "*.xml", "*.js", "*.ts"]
+      added: ['startsWith\(', 'addUrlPatterns', 'url-pattern', 'antMatchers', 'requestMatchers', 'matches\(', 'path\.(startsWith|endsWith|equals)', 'endsWith\(']
+    check: |
+      1. Compare cada padrão com o `@Path`/mapping real e com o que o front chama: barra final, prefixo,
+         correspondência exata vs. `/*`.
+      2. Existe normalização (trailing slash, `..;`, `%2e`, escape duplo) que roda depois do filtro?
+      3. Regra que não casa com nenhuma rota é regra morta: engana quem lê e o teste cobre rota inexistente.
+    ask: "Um request com barra no final passa pelo filtro? Dá para tirar a dúvida com um curl em dev."
+
+  - id: RI-SEC-003
+    name: Allowlist ampla ou requisição assinada que pode ser redirecionada
+    kind: investigation
+    severity: major
+    when:
+      paths: ["*.java", "*.kt", "*.js", "*.ts", "*.py"]
+      added: ['allow.?list', 'allowed.?hosts', 'endsWith\(', 'callback', 'redirect', 'new URL\(', 'URI\.create', 'HttpURLConnection', 'fetch\(', 'axios', 'requests\.(get|post)', 'RestTemplate', 'WebClient', 'followRedirects', '\.stripe\.com', 'webhook']
+    check: |
+      1. A allowlist aceita subdomínio curinga, qualquer caminho ou domínio de terceiros em que qualquer
+         pessoa cria conteúdo (ex.: links de pagamento)?
+      2. A chamada de saída vai assinada ou com credencial? Redirect está ligado?
+      3. Quais são os valores reais usados em prod? Se é um só, a regra pode ser host exato + prefixo.
+      4. Travessia no caminho: `..;`, `%252e`, `\`.
+    ask: "O único valor real em prod parece ser <host>. Que tal host exato com prefixo e sem seguir redirect?"
+
+  - id: RI-SEC-004
+    name: Valor vindo do cliente tratado como confiável
+    kind: investigation
+    severity: major
+    when:
+      paths: ["*.java", "*.kt", "*.js", "*.ts", "*.py"]
+      added: ['X-Forwarded-For', 'x-forwarded-for', 'getRemoteAddr', 'X-Request-Id', 'getHeader\(', 'req\.headers', 'request\.headers', 'Origin', 'Referer', 'User-Agent']
+    check: |
+      1. Quem escreve esse header: a borda sobrescreve ou acrescenta ao valor do cliente?
+      2. O valor é usado para decisão (IP para antifraude, rate limit por chave) ou só para log?
+      3. Se vai para log sem aspas, espaço/quebra de linha cria pares chave=valor falsos.
+      4. Chave de bucket/cache derivada de valor livre do cliente tem limite de tamanho e cardinalidade?
+    ask: "Vale confirmar com infra como a borda trata esse header; se só acrescenta, o cliente escolhe o valor."
+
+  - id: RI-SEC-005
+    name: Dado pessoal ou segredo em log, URL ou resposta
+    kind: investigation
+    severity: major
+    when:
+      paths: ["*.java", "*.kt", "*.js", "*.ts", "*.py", "*.vue"]
+      added: ['log(ger)?\.\w+\(', 'console\.(log|warn|error|info)', 'logging\.\w+\(', 'cpf', 'cnpj', 'email', 'phone', 'telefone', 'token', 'apiKey', 'api_key', 'secret', 'password', 'senha', 'mask', 'sanitiz', 'redact', 'request\.args', 'req\.query']
+    check: |
+      1. O MR mascara um dado em um ponto: procure os outros pontos da MESMA requisição que ainda logam
+         o valor completo (o próximo método, a task enfileirada, o middleware).
+      2. O dado vai no path ou na query string? Então fica no request log do gateway/Cloud Run mesmo que a
+         aplicação mascare.
+      3. Resposta de API: algum campo (link de fatura, URL de gateway) leva a dado pessoal mesmo sem trazê-lo?
+      4. Segredo que já foi publicado (bundle do front, log antigo) continua válido? Tem rotação no pós-deploy?
+    ask: "O <dado> ainda aparece completo em <outro ponto> na mesma requisição. Dá para usar a mesma máscara lá?"
+
+  - id: RI-SEC-006
+    name: Limite de uso que dá para contornar ou zerar
+    kind: investigation
+    severity: major
+    when:
+      paths: ["*.java", "*.kt", "*.js", "*.ts", "*.py"]
+      added: ['rate.?limit', 'bucket', 'LRU', 'OrderedDict', 'maxsize', 'Cache\b', 'throttle', 'quota', 'limit\b']
+    check: |
+      1. Em que ordem acontecem validação da entrada e gravação do contador? Entrada inválida consome memória?
+      2. A estrutura tem teto com despejo? Um atacante enche com chaves novas e despeja o contador que importa?
+      3. A chave do contador vem de valor livre do cliente (device_id, user) sem tamanho máximo?
+      4. O limite de página/janela de uma listagem tem teto?
+    ask: "Se alguém mandar N chamadas com <chave aleatória>, o contador global é despejado?"
+
+  - id: RI-SEC-007
+    name: Recurso externo ou texto legal que precisa de confirmação fora do MR
+    kind: process
+    severity: major
+    when:
+      paths: ["*.html", "*.vue", "*.json", "*.js", "*.ts", "*.md"]
+      added: ['https?://[a-z0-9.-]+\.(net|io|com|dev)[/"'']', '<script', 'LGPD', 'dados pessoais', 'consentimento', 'apenas para', 'privacidade']
+    check: |
+      1. Host de terceiros novo em HTML/JS público: ele aparece em outro lugar do repo? É de conta nossa?
+         Se não der para provar pelo repo, peça confirmação com Segurança por canal fora do MR.
+      2. Texto que promete finalidade de uso de dados: bate com o que o código da mesma pilha faz
+         (envio a CRM, marketing, tracking)?
+    ask: "Esse host não aparece em nenhum outro lugar do repo. Dá para confirmar com Segurança, fora do MR, que é nosso?"
+
+  - id: RI-SAST-001
+    name: Achado de SAST (pipeline ou Semgrep local) ligado à MR, confirmado no código
+    kind: pattern
+    severity: major
+    when:
+      always: true
+    check: |
+      1. Leia `scan.json` (pipeline da MR + Semgrep local). Todo achado com `must_dispose: true` precisa de
+         uma disposição sua em `scanner_dispositions`: `confirmado`, `falso_positivo` ou `fora_do_escopo`.
+      2. Para cada um, abra o arquivo e confirme: o dado é mesmo controlado por fora? O caminho é alcançável?
+         Já existe mitigação na camada acima? A linha é desta MR ou só o arquivo foi tocado?
+      3. `falso_positivo` exige a linha que prova (ex.: o timeout de leitura está na linha seguinte).
+         `fora_do_escopo` é para o que é real mas não foi causado nem agravado pela MR.
+      4. O `confirmado` vira também um achado em `findings`, com o cenário concreto e não com o texto do
+         scanner. Use `context_only` para dizer "já existia antes da MR" quando for o caso.
+    ask: "O Semgrep marcou <linha> como <tipo>. Pelo que li, <entrada> chega aqui sem validação; procede?"
+
+  - id: RI-SCA-001
+    name: Dependência vulnerável que a MR introduz, altera ou deixa de corrigir
+    kind: pattern
+    severity: major
+    when:
+      paths: ["pom.xml", "*/pom.xml", "build.gradle*", "package.json", "package-lock.json", "yarn.lock", "requirements*.txt", "pyproject.toml", "uv.lock", "go.mod", "Dockerfile*"]
+      added: ['<version>', '<artifactId>', '"[\w@/.-]+":\s*"[~^]?\d', '==\d', 'FROM ']
+    check: |
+      1. Leia em `scan.json` os achados de `dependency_scanning`/`container_scanning`. Os de escopo
+         `novo_na_mr`, `arquivo_tocado` ou `linha_nova` precisam de disposição.
+      2. A versão vulnerável vem de uma linha que a MR mexeu, ou chega por transitividade de algo que ela mexeu?
+      3. Existe versão corrigida compatível? A MR diz que mitiga vulnerabilidades: quais ficaram de fora?
+      4. Os que já existiam e a MR não toca entram só como contexto ("não é regressão do MR").
+    ask: "A pipeline apontou <CVE> em <pacote>, que esta MR <introduz|atualiza>. Já existe versão corrigida; cabe aqui?"
+
+  - id: RI-DAST-001
+    name: Alerta do ZAP (passivo) ligado a algo que a MR mexe
+    kind: pattern
+    severity: minor
+    when:
+      always: true
+    check: |
+      1. Só se aplica quando existe `dast.json` sem `skipped`.
+      2. Mantenha apenas alertas que têm relação com o que a MR altera (header, cookie, rota, CSP).
+         O resto vai para o relatório técnico como contexto do ambiente, sem virar comentário.
+    ask: "O ZAP apontou <alerta> em <rota>, que este MR altera. Vale tratar aqui?"

@@ -1,0 +1,142 @@
+# Entrega: rollout, operação, produto, documentação e observabilidade.
+# Aqui o achado quase nunca está numa linha de código; está na distância entre
+# o que o MR faz e o que a descrição, o card, a doc ou o ambiente dizem.
+group: entrega
+category: entrega
+rules:
+  - id: RI-OPS-001
+    name: Dependência de algo fora do repositório não está como pré-requisito explícito
+    kind: investigation
+    severity: major
+    when:
+      paths: ["*"]
+      added: ['ConfigMap', 'SPRING_', 'NUXT_', 'env\b', 'process\.env', 'gateway', 'ingress', 'pipeline', 'JAVA_VERSION', '<java\.version>', '<release>', 'ddl-auto', 'CREATE TABLE', 'ALTER TABLE', 'secret', 'vault', '!\d{2,}']
+      mr: ['depende', 'pr[eé]-requisito', 'antes do merge', 'ordem', 'ConfigMap', 'pipeline!', 'gateway']
+    check: |
+      1. O que precisa existir fora deste repo para a mudança funcionar: variável no ConfigMap/CI, rota no
+         gateway, regra na borda, MR em outro repo, script de banco, secret?
+      2. Variável de CI/CD do projeto tem precedência sobre o YAML: confira se alguma anula a mudança.
+      3. A descrição traz a ordem de merge/deploy e um dono para cada passo manual?
+      4. Script de banco: é idempotente e conserta o caso em que o deploy rodou antes (ex.: `ddl-auto: update`
+         em prod cria a tabela sem as constraints)?
+    ask: "Isso depende de <item externo>. Que tal deixar na descrição a ordem e quem faz cada passo?"
+
+  - id: RI-OPS-002
+    name: Ordem de ativação de flags entre sistemas
+    kind: investigation
+    severity: minor
+    when:
+      paths: ["*"]
+      added: ['flag', 'toggle', 'configcat', '_enabled', 'isEnabled', 'getValue\(']
+    check: |
+      1. Liste as flags novas e em que sistema cada uma é lida.
+      2. O que acontece em cada combinação ligada/desligada entre front e back? Alguma combinação é segura
+         mas confusa (nada entra no fluxo novo), ou perigosa (bloqueia a tela se o endpoint cair)?
+      3. A ordem de ativação está escrita na descrição ou no plano de ativação?
+    ask: "Se ligarem <flag A> com <flag B> desligada, <efeito>. Vale registrar a ordem de ativação?"
+
+  - id: RI-OPS-003
+    name: Falta evidência de que a mudança foi exercitada
+    kind: process
+    severity: major
+    when:
+      always: true
+    check: |
+      1. O pipeline do MR está verde? (campo `head_pipeline.status` em mr.json.) Vermelho ou ausente vira ponto.
+      2. Verde prova a mudança? Um build verde pode ter usado a versão antiga (JDK, imagem, branch desatualizada).
+      3. A branch está atrás do alvo de um jeito que deixa código novo do alvo sem passar pela suíte?
+      4. Para correção de incidente: existe evidência de que o artefato gerado contém o que faltava?
+      Só comente se houver um motivo concreto para duvidar. Pipeline verde em MR comum não é assunto.
+    ask: "Que tal só mergear com o pipeline verde e com <evidência> no log do job?"
+
+  - id: RI-OPS-004
+    name: Pós-deploy e runbook incompletos
+    kind: investigation
+    severity: minor
+    when:
+      mr: ['depois do deploy', 'p[oó]s-deploy', 'runbook', 'reprocess', 'backfill', 'rota[cç][aã]o', 'seed', 'migra[cç][aã]o de dados']
+      paths: ["*"]
+      added: ['seed', 'semear', 'backfill', 'reprocess', 'migrat']
+    check: |
+      1. Método de carga/seed novo: quem chama, e quando? Até rodar, como o sistema se comporta?
+      2. O que o plano de recuperação NÃO recupera (campos preenchidos só na criação, auditoria)?
+      3. Passos manuais citados existem de fato (a rota admin faz o que a descrição diz)?
+      4. Segredo exposto: rotação e desligamento do caminho antigo estão na lista?
+    ask: "Quem roda o <seed/passo> e quando? Vale registrar como passo do runbook."
+
+  - id: RI-PRD-001
+    name: Código diverge do card, ou decide algo que é de Produto
+    kind: investigation
+    severity: major
+    when:
+      mr: ['PRD-\d+', 'crit[eé]rio', 'aceite']
+    check: |
+      1. Compare o que o card/descrição pede com o que o código faz. Liste efeitos que o card não menciona
+         (arquivar processo, sobrescrever endereço, pedir segundo pagamento).
+      2. Efeito colateral com impacto no cliente ou no operador vira "dúvida de produto", com a pergunta
+         objetiva e a alternativa técnica caso a resposta seja não.
+      3. Se a decisão já foi tomada, peça para registrar no MR (quem aprovou, quando).
+      4. Cards que ainda descrevem o comportamento anterior à decisão: peça para atualizar, porque QA testa
+         pelo card.
+    ask: "Dúvida de produto: o card não fala em <efeito>. Isso foi combinado? Se sim, vale registrar aqui."
+
+  - id: RI-PRD-002
+    name: Descrição do MR não conta o que o MR faz
+    kind: process
+    severity: minor
+    when:
+      always: true
+    check: |
+      1. Compare título + descrição com o diff: flags extras, endpoints novos, mudanças de navegação,
+         remoções "de carona", dependência de outro MR.
+      2. O título promete mais do que o código entrega ("fail-closed" quando é só log e guarda de null)?
+      3. Card de segurança: o merge sozinho fecha o achado, ou depende de toggle/rotação?
+      4. Depois de rodadas de ajuste, a descrição ainda descreve a versão anterior?
+      É um ponto que costuma segurar a aprovação mesmo com o código já ok.
+    ask: "O MR entrega mais do que a descrição conta (<itens>). Vale listar, com a ordem para ligar a flag."
+
+  - id: RI-PRD-003
+    name: Doc, comentário ou javadoc contradiz o código
+    kind: investigation
+    severity: minor
+    when:
+      paths: ["*.md", "*.java", "*.kt", "*.ts", "*.js", "*.vue", "*.py", "*.yml"]
+      added: ['^\s*(//|\*|#|<!--)', '/\*\*', 'README', 'CHANGELOG', '@param', '@return', 'TODO']
+    check: |
+      1. Para cada comentário/javadoc/README/CHANGELOG novo: a afirmação é verdadeira no código?
+         ("tenta carregar de novo ao montar", "aparece no log", "400 não repete", "só dev/local")
+      2. O CHANGELOG é o que outros times leem ao atualizar a lib: bate com a versão final após os ajustes?
+      3. Swagger/doc de API lista os status que o código passou a devolver?
+      4. Texto de observação exibido ao usuário ficou desatualizado pela mudança?
+    ask: "O comentário diz <X>, mas pelo que vi <Y>. Vale ajustar o texto?"
+
+  - id: RI-OBS-001
+    name: Nível e duplicidade de log
+    kind: investigation
+    severity: minor
+    when:
+      paths: ["*.java", "*.kt", "*.js", "*.ts", "*.py"]
+      added: ['SEVERE', 'Level\.', 'log(ger)?\.(error|severe|warn|warning)', 'console\.error', 'logging\.(error|exception)', 'throw ']
+    check: |
+      1. Erro de entrada do usuário ou caso de negócio previsto logado como SEVERE/ERROR gera ruído em alerta.
+      2. "Logar e relançar": o mesmo erro é logado de novo por quem captura acima?
+      3. Um caminho que já loga antes da exceção chegar ao ponto novo (dois registros por ocorrência)?
+      4. Se o repo tem um guia de padrões de código (`CONTRIBUTING.md`, `docs/` ou equivalente), cite a regra de lá.
+    ask: "<Caso> é erro de entrada, não do sistema. Que tal baixar para WARNING ou remover este log?"
+
+  - id: RI-OBS-002
+    name: Log insuficiente para investigar depois
+    kind: investigation
+    severity: minor
+    when:
+      paths: ["*.java", "*.kt", "*.js", "*.ts", "*.py"]
+      added: ['throw new \w+Exception\("', 'filter', 'continue;', 'return null', 'return Optional\.empty', 'motivo', 'reason', 'catch']
+    check: |
+      1. A resposta ao cliente ficou genérica? Então o log precisa do identificador (id, documento mascarado)
+         para alguém investigar.
+      2. Item descartado em silêncio (some de uma lista por regra): fica registrado qual e por quê? Pense
+         no diagnóstico do próprio problema que originou a tarefa.
+      3. Um único `motivo` cobre causas diferentes (pool cheio, erro nosso, falha do fornecedor)? Em modo
+         sombra isso impede de ler o resultado.
+      4. Falta um campo para separar tráfego legítimo de suspeito (origem, etapa)?
+    ask: "Quando <item> fica de fora, some sem rastro. Que tal registrar o código e o motivo?"

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+  "name": "review-impersonate",
+  "version": "0.1.1",
+  "displayName": "Review Impersonate",
+  "description": "Simula a revisão de código que uma pessoa do time faria numa MR do GitLab, com perfis derivados dos comentários reais dela, SAST (Semgrep) e DAST opcional (ZAP).",
+  "author": { "name": "Geovani França" },
+  "homepage": "https://github.com/mechamogeo/review-impersonate",
+  "repository": "https://github.com/mechamogeo/review-impersonate",
+  "license": "MIT",
+  "keywords": ["code-review", "gitlab", "semgrep", "sast", "dast"]
+}

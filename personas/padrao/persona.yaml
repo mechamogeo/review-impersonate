@@ -1,0 +1,77 @@
+# Perfil neutro: todas as regras do catálogo com o mesmo peso, sem imitar ninguém.
+# Uso: /review-impersonate mr:<url>  (sem as:)
+persona: padrao
+display_name: Revisão padrão (sem persona)
+language: pt-BR
+volume:
+  comments_per_mr_median: 2
+  comments_per_mr_p75: 4
+  comments_per_mr_max: 10
+  budget:
+  - max_added_lines: 150
+    max_comments: 3
+  - max_added_lines: 600
+    max_comments: 6
+  - max_added_lines: 100000
+    max_comments: 10
+  silence_is_valid: true
+  min_confidence_to_comment: 0.6
+default_rule_weight: 3
+rules:
+  RI-UX-001: 3
+  RI-UX-002: 3
+  RI-UX-003: 3
+  RI-CLN-001: 3
+  RI-CLN-002: 3
+  RI-SCP-001: 3
+  RI-BEH-001: 3
+  RI-BEH-002: 3
+  RI-BEH-003: 3
+  RI-BEH-004: 3
+  RI-SIL-001: 3
+  RI-SIL-002: 3
+  RI-CON-001: 3
+  RI-CON-002: 3
+  RI-CON-003: 3
+  RI-CON-004: 3
+  RI-RES-001: 3
+  RI-RES-002: 3
+  RI-RES-003: 3
+  RI-RES-004: 3
+  RI-CTR-001: 3
+  RI-CTR-002: 3
+  RI-CTR-003: 3
+  RI-CTR-004: 3
+  RI-TST-001: 3
+  RI-TST-002: 3
+  RI-TST-003: 3
+  RI-TST-004: 3
+  RI-OPS-001: 3
+  RI-OPS-002: 3
+  RI-OPS-003: 3
+  RI-OPS-004: 3
+  RI-PRD-001: 3
+  RI-PRD-002: 3
+  RI-PRD-003: 3
+  RI-OBS-001: 3
+  RI-OBS-002: 3
+  RI-SEC-001: 3
+  RI-SEC-002: 3
+  RI-SEC-003: 3
+  RI-SEC-004: 3
+  RI-SEC-005: 3
+  RI-SEC-006: 3
+  RI-SEC-007: 3
+  RI-SAST-001: 3
+  RI-SCA-001: 3
+  RI-DAST-001: 3
+never:
+- estilo e formatação
+- preferência de sintaxe sem efeito observável
+- elogio genérico sem ponto junto
+severity_voice:
+  blocker: antes do merge
+  major: ponto a ver
+  minor: sugestão
+  info: detalhe opcional
+approval_blockers: []

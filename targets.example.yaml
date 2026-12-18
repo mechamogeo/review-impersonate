@@ -1,0 +1,7 @@
+# Alvos padrão do DAST passivo (ZAP baseline), por projeto do GitLab.
+# Copie para targets.yaml (fora do git) e liste os seus ambientes de dev/stg/local.
+# Com o projeto listado, o DAST roda em toda revisão sem precisar de target:.
+#
+# targets:
+#   grupo/subgrupo/projeto: https://<host-de-dev>/caminho/
+targets: {}

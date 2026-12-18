@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# ri-collect — baixa todos os comentários que uma pessoa fez em MRs do GitLab
+# e normaliza em <dados>/corpus/<username>/comments.jsonl (uma linha por comentário).
+# <dados> = $RI_DATA ou ~/.local/share/review-impersonate.
+#
+# uso: ri-collect <username> [--refresh]
+#
+# Fonte: API de eventos do usuário (retém ~3 anos, só o que o seu token enxerga)
+# + discussions de cada MR tocada. Nada sai do GitLab para outro serviço.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+DATA="${RI_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/review-impersonate}"  # dados do usuário, fora do código
+USERNAME="${1:?uso: ri-collect <username> [--refresh]}"
+REFRESH="${2:-}"
+OUT="$DATA/corpus/$USERNAME"
+mkdir -p "$OUT/mrs" "$OUT/disc"
+cd "$OUT"
+
+command -v glab >/dev/null || { echo "glab não encontrado" >&2; exit 1; }
+command -v jq >/dev/null || { echo "jq não encontrado" >&2; exit 1; }
+
+USER_ID="$(glab api "users?username=$USERNAME" | jq -r '.[0].id // empty')"
+[ -n "$USER_ID" ] || { echo "usuário '$USERNAME' não encontrado no GitLab" >&2; exit 1; }
+echo "usuário: $USERNAME (id $USER_ID)" >&2
+
+if [ "$REFRESH" = "--refresh" ] || [ ! -s events.json ]; then
+  glab api "users/$USER_ID/events?per_page=100" --paginate | jq -s 'add' > events.json
+fi
+echo "eventos: $(jq length events.json)" >&2
+
+jq -r '.[] | select(.note != null and .note.noteable_type=="MergeRequest")
+       | "\(.project_id) \(.note.noteable_iid)"' events.json | sort -u > mr_list.txt
+echo "MRs com comentário: $(wc -l < mr_list.txt)" >&2
+
+fetch_one() {
+  local p="$1" i="$2"
+  if [ "$REFRESH" = "--refresh" ] || [ ! -s "mrs/$p-$i.json" ]; then
+    glab api "projects/$p/merge_requests/$i" > "mrs/$p-$i.json" 2>/dev/null || rm -f "mrs/$p-$i.json"
+  fi
+  if [ "$REFRESH" = "--refresh" ] || [ ! -s "disc/$p-$i.json" ]; then
+    glab api "projects/$p/merge_requests/$i/discussions?per_page=100" --paginate 2>/dev/null \
+      | jq -s 'add' > "disc/$p-$i.json" || rm -f "disc/$p-$i.json"
+  fi
+}
+
+# paralelismo simples sem depender de export -f
+N=0
+while read -r p i; do
+  fetch_one "$p" "$i" &
+  N=$((N+1)); [ $((N % 6)) -eq 0 ] && wait
+done < mr_list.txt
+wait
+
+: > comments.jsonl
+for f in mrs/*.json; do
+  k="$(basename "$f" .json)"
+  [ -s "disc/$k.json" ] || continue
+  jq -c --arg user "$USERNAME" --slurpfile d "disc/$k.json" '
+    . as $mr | $d[0][]? | . as $disc | .notes | to_entries[]
+    | select(.value.author.username==$user and .value.system==false)
+    | { mr: $mr.references.full,
+        mr_url: $mr.web_url,
+        mr_title: $mr.title,
+        mr_state: $mr.state,
+        mr_author: $mr.author.username,
+        own_mr: ($mr.author.username==$user),
+        note_id: .value.id,
+        created_at: .value.created_at,
+        type: (.value.type // "Note"),
+        idx_in_thread: .key,
+        thread_len: ($disc.notes|length),
+        thread_starter: $disc.notes[0].author.username,
+        resolvable: .value.resolvable,
+        resolved: (.value.resolved // false),
+        file: (.value.position.new_path // null),
+        line: (.value.position.new_line // .value.position.old_line // null),
+        head_sha: (.value.position.head_sha // null),
+        body: .value.body,
+        replies: [ $disc.notes[(.key+1):][] | select(.system==false) | {by: .author.username, body: .body} ] }
+  ' "$f" >> comments.jsonl
+done
+
+echo "comentários normalizados: $(wc -l < comments.jsonl) -> $OUT/comments.jsonl" >&2
+"$ROOT/bin/ri" stats "$USERNAME" || true

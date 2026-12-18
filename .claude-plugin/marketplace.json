@@ -1,0 +1,15 @@
+{
+  "name": "review-impersonate",
+  "owner": { "name": "Geovani França" },
+  "metadata": {
+    "description": "Revisão local de MRs do GitLab com SAST/DAST e perfis de revisor importáveis."
+  },
+  "plugins": [
+    {
+      "name": "review-impersonate",
+      "source": "./",
+      "description": "Simula a revisão de código que uma pessoa do time faria numa MR do GitLab, com perfis derivados dos comentários reais dela, SAST (Semgrep) e DAST opcional (ZAP).",
+      "category": "development"
+    }
+  ]
+}

@@ -1,0 +1,115 @@
+# Comandos
+
+[← Documentação](README.md)
+
+O plugin tem duas skills, usadas dentro do Claude Code, e um conjunto de comandos de terminal que fazem as etapas sem modelo.
+
+## Skills
+
+O nome muda conforme a instalação:
+
+| Instalação | Revisar | Criar persona |
+|---|---|---|
+| Plugin | `/review-impersonate:review-impersonate` | `/review-impersonate:review-persona-build` |
+| Clone com `install.sh` | `/review-impersonate` | `/review-persona-build` |
+
+Os exemplos abaixo usam a forma curta.
+
+### `/review-impersonate`
+
+```
+/review-impersonate [as:<usuario>] mr:<url> [sandbox:native|container] [target:<url>] [version:<n>] [-- <pedido>]
+```
+
+| Argumento | O que faz |
+|---|---|
+| `mr:<url>` | URL da merge request no GitLab. Obrigatório. |
+| `as:<usuario>` | Persona a simular. Sem ele, usa `padrao`: todas as regras com o mesmo peso e voz neutra. |
+| `sandbox:native` | Roda a fase com modelo isolada, sem Bash e sem rede, com o seu login atual. |
+| `sandbox:container` | O mesmo dentro de um container, sem credencial do GitLab. Veja [instalação](instalacao.md#modo-container). |
+| `target:<url>` | Liga o DAST passivo contra um ambiente local, de dev ou de stg. |
+| `version:<n>` | Revisa a N-ésima versão da MR (1 = como foi aberta). Serve para comparar com a revisão real. |
+| `-- <pedido>` | Texto livre para esta revisão: o que olhar com mais cuidado, o que ignorar, contexto. |
+
+Exemplos:
+
+```
+/review-impersonate mr:https://gitlab.com/grupo/projeto/-/merge_requests/42
+/review-impersonate as:nome.sobrenome mr:https://gitlab.com/grupo/projeto/-/merge_requests/42 sandbox:container
+/review-impersonate as:nome.sobrenome mr:https://gitlab.com/grupo/projeto/-/merge_requests/42 -- foca no retry e no tratamento de erro
+```
+
+A resposta traz o veredito simulado, cada comentário com `arquivo:linha`, o resumo dos scanners e o caminho do `review.md`.
+
+### `/review-persona-build`
+
+```
+/review-persona-build user:<usuario> [refresh]
+```
+
+Coleta os comentários da pessoa no GitLab, classifica contra o catálogo e escreve o perfil. O passo a passo está em [personas](personas.md).
+
+## Terminal
+
+Num clone, os comandos ficam em `bin/` (`bin/ri check`). Com o plugin instalado, a pasta `bin/` entra no PATH do Claude Code, então dentro da sessão basta pedir para rodar `ri check`.
+
+Em todos eles, `<run>` é a pasta de uma execução, que o `ri-fetch-mr` imprime na última linha.
+
+### Preparar uma revisão
+
+| Comando | O que faz |
+|---|---|
+| `ri-fetch-mr <url-da-mr> [--version N]` | Cria a pasta da execução com metadados, diff, threads e um checkout do código |
+| `ri-pipeline-scans <run>` | Baixa os achados de segurança da pipeline da MR e da branch de destino |
+| `ri-sast <run>` | Roda Semgrep e Gitleaks; Trivy se a MR mexe em manifesto e a pipeline não cobre |
+| `ri-dast <run> [url-alvo]` | ZAP passivo; sem URL, usa o alvo do projeto em `targets.yaml` |
+| `ri scan <run>` | Junta todos os scanners em `scan.json` |
+| `ri route <run> <persona>` | Escolhe as regras que se aplicam ao diff e monta o plano de modelos |
+
+### Rodar a fase com modelo fora do Claude Code
+
+| Comando | O que faz |
+|---|---|
+| `ri sandbox build` | Cria as imagens, a rede interna e o proxy do modo container |
+| `ri sandbox run <run> <persona> [--mode native\|container] [--humanize]` | Roda triagem, investigação, conselho e redação. O padrão é `container` |
+| `ri sandbox stop` | Remove o proxy e a rede |
+| `ri validate <run>` | Confere a saída dos agentes contra os modelos de dados |
+
+Uma revisão inteira pelo terminal:
+
+```bash
+RUN="$(ri-fetch-mr "https://gitlab.com/grupo/projeto/-/merge_requests/42" | tail -1)"
+ri-pipeline-scans "$RUN" && ri-sast "$RUN" && ri-dast "$RUN"
+ri scan "$RUN" && ri route "$RUN" padrao
+ri sandbox run "$RUN" padrao --mode container --humanize
+```
+
+### Personas
+
+| Comando | O que faz |
+|---|---|
+| `ri check` | Valida o catálogo e lista as personas instaladas |
+| `ri-collect <usuario> [--refresh]` | Baixa os comentários que a pessoa fez em MRs |
+| `ri stats <usuario> [--json]` | Números do que foi coletado |
+| `ri export <usuario> [--mode share\|internal] [--out <pasta>]` | Gera o pacote da persona |
+| `ri import <pacote> [--force]` | Instala a persona de um pacote |
+
+### Utilidades
+
+| Comando | O que faz |
+|---|---|
+| `ri paths [--persona <usuario>]` | Mostra onde ficam o código e os dados |
+| `ri db init \| load-rules \| load-corpus <usuario> \| load-run <run>` | Carrega o banco DuckDB local |
+| `ri db similar <usuario> "<texto>"` | Busca comentários reais parecidos com um texto |
+| `ri db sql "<consulta>"` | Consulta livre no banco |
+| `ri-clean <run> \| --all` | Remove os checkouts criados nos seus clones |
+
+## Variáveis de ambiente
+
+| Variável | Padrão | Para quê |
+|---|---|---|
+| `RI_DATA` | `~/.local/share/review-impersonate` | Pasta dos seus dados: personas, execuções, comentários coletados, banco |
+| `RI_REPO_ROOTS` | `~/.workspace/gitlab` | Onde procurar os clones locais, separados por `:` |
+| `RI_LOCAL_EXTRA` | `auto` | `always` ou `never` para o Trivy local |
+| `RI_DAST_ALLOW_PROD` | `0` | `1` libera o DAST contra host que não pareça local, dev ou stg |
+| `CLAUDE_CODE_OAUTH_TOKEN` | arquivo | Token do modo container, no lugar do arquivo `oauth-token` |

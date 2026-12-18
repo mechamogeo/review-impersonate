@@ -1,0 +1,21 @@
+# Os dados de quem usa moram em $RI_DATA (padrão ~/.local/share/review-impersonate), fora deste repositório.
+# As regras abaixo só protegem quem apontar RI_DATA para cá.
+corpus/
+# personas de pessoas reais também: só o modelo e o perfil neutro são versionados.
+# Para passar uma persona adiante use `bin/ri export` / `bin/ri import`.
+personas/*
+!personas/.gitkeep
+!personas/_template/
+!personas/padrao/
+# alvos de DAST são da máquina de cada um (copie de targets.example.yaml)
+targets.yaml
+runs/
+data/
+*.duckdb
+*.duckdb.wal
+__pycache__/
+.env
+dist/
+.venv/
+uv.lock.bak
+.ruff_cache/

@@ -1,0 +1,128 @@
+# Concorrência, idempotência, estados de fluxo e resiliência de chamadas.
+# São os achados mais caros de encontrar: exigem montar a sequência de eventos
+# ("A está em X, B repete, A termina...") e ler o código em volta do diff.
+group: concorrencia
+category: concorrencia-resiliencia
+rules:
+  - id: RI-CON-001
+    name: Ler, checar e gravar sem transação (ou sem reler depois de travar)
+    kind: investigation
+    severity: blocker
+    when:
+      paths: ["*.java", "*.kt", "*.js", "*.ts", "*.py"]
+      added: ['trava', 'lock', 'transact', '@Transactional', 'ofy\(\)', 'getDirect', '\.update\(', '\.save\(', 'saveAndFlush', 'status\s*==', 'CONFIRMADO', 'PENDENTE', 'compareAndSet', 'synchronized', 'idempot']
+    check: |
+      1. Ache as sequências ler → checar → gravar. Estão numa transação ou protegidas por trava atômica?
+      2. O que foi carregado ANTES de pegar a trava é relido DEPOIS? Se não, a decisão usa estado velho.
+      3. A gravação regrava a entidade inteira? Então sobrescreve o que outro fluxo gravou no meio
+         (ex.: webhook confirma, o atalho regrava PENDENTE).
+      4. Monte o cenário com dois atores nomeados (chamada A e retry B, ou endpoint e webhook) e escreva
+         o resultado final errado. Sem cenário concreto, não é achado.
+      5. Procure no mesmo arquivo um método vizinho que já faz certo: ele é a correção a sugerir.
+    ask: "Se <evento B> cair entre a leitura e o update, o que fica gravado?"
+
+  - id: RI-CON-002
+    name: Retry ou reentrega encontra estado parcial
+    kind: investigation
+    severity: major
+    when:
+      paths: ["*.java", "*.kt", "*.js", "*.ts", "*.py", "*.vue"]
+      added: ['retry', 'tentativa', 'repet', 'reentreg', 'webhook', 'queue', 'fila', 'task', 'Idempotency', 'submissionId', 'idSubmissao', 'curto.?circuito', 'j[aá] (existe|registrad)']
+    check: |
+      1. Para cada operação com mais de um efeito (gera cobrança + grava processo), o que acontece se falhar
+         entre os dois e o chamador repetir?
+      2. O caminho do retry cai num atalho que devolve sucesso sem completar o que faltou?
+      3. A resposta em "já em andamento" faz o chamador desistir (200) ou continuar tentando (409/503)?
+      4. No front: o retry reenvia o mesmo identificador que o back acabou de recusar?
+      5. Um job agendado (cancelamento, expiração) age sobre esse estado intermediário?
+    ask: "Se a gravação falhar depois de <efeito 1> e o chamador repetir, o retry completa ou devolve 200 sem gravar?"
+
+  - id: RI-CON-003
+    name: Estado sem saída ou borda de fluxo financeiro
+    kind: investigation
+    severity: major
+    when:
+      paths: ["*.java", "*.kt", "*.js", "*.ts", "*.py"]
+      added: ['pagamento', 'fatura', 'cobran', 'reembolso', 'boleto', 'pix', 'cupom', 'valor', 'total', 'vencid', 'payment', 'invoice', 'refund']
+    check: |
+      1. Liste os estados e eventos do fluxo tocado. Existe combinação que nunca chega a um estado final
+         (paga o antigo com valor diferente, dois pagamentos no mesmo evento, cupom expirado)?
+      2. Qual valor é a referência da comparação (total atual vs. valor gravado na época)? Ele muda no meio?
+      3. Outro evento do mesmo provedor (vencimento, expiração) atinge o registro novo?
+      4. O histórico/motivo gravado fica coerente para quem for conciliar?
+      5. Se a regra é decisão de negócio, vira dúvida de produto, não sugestão de código.
+    ask: "Qual é o caminho esperado quando <combinação>? Vale registrar no contrato o que o operador faz."
+
+  - id: RI-CON-004
+    name: Interface permite ação durante envio ou restaura estado de outra sessão
+    kind: investigation
+    severity: major
+    when:
+      paths: ["*.vue", "*.ts", "*.js", "*.tsx", "*.jsx"]
+      added: ['disabled', 'sending', 'loading', 'keep-alive', 'KeepAlive', 'store\.', 'commit\(', 'restore', 'mounted', 'beforeRouteEnter', 'sessionStorage', 'localStorage', 'pendingRequest']
+    check: |
+      1. Durante uma requisição em andamento, quais controles continuam ativos (Voltar, títulos de etapa)?
+         A trava está só no botão ou também no composable/store?
+      2. A resposta que chega depois é aplicada sobre respostas que o usuário já trocou?
+      3. Estado restaurado do store: por quais caminhos de navegação dá para chegar com dado da venda anterior?
+      4. O teste cobre o caminho que o nome diz (Voltar) ou outro (entrada vinda de outra tela)?
+    ask: "Dá para <voltar | trocar a etapa> com o POST em andamento? A resposta antiga é aplicada depois?"
+
+  - id: RI-RES-001
+    name: Timeout incompleto ou recurso preso
+    kind: investigation
+    severity: major
+    when:
+      paths: ["*.java", "*.kt", "*.js", "*.ts", "*.py", "*.yml", "*.yaml", "*.properties"]
+      added: ['timeout', 'Timeout', 'setConnectTimeout', 'setReadTimeout', 'max-wait', 'maxWait', 'pool', 'Executor', 'newFixedThreadPool', 'CompletableFuture', 'cancel\(', 'Hikari', 'redis', 'saveAndFlush', 'HttpClient', 'RestTemplate']
+    check: |
+      1. Toda chamada externa nova tem timeout de conexão E de leitura? Abra o helper usado e confira o que
+         ele aplica de fato (um parâmetro `timeoutMs` pode ser só de conexão).
+      2. Pool: tamanho, espera máxima e o que acontece com o excedente. Faça a conta com os números de prod
+         (ex.: 4 threads × 1 conexão de um pool de 10 = 40%).
+      3. Cancelar um future interrompe a thread ou ela segue ocupando a vaga?
+      4. O limite vale para a requisição mas não para a transação/statement no banco?
+      5. Sem o recurso no health check, o pod fica vivo e travado em vez de reiniciar?
+      6. Quando afirmar um default de biblioteca, diga de onde veio (versão, doc, bytecode) ou marque como hipótese.
+    ask: "O timeout aqui cobre a leitura ou só a conexão? Se <dependência> aceitar e demorar, a thread fica presa."
+
+  - id: RI-RES-002
+    name: Política de retry mal dimensionada
+    kind: investigation
+    severity: minor
+    when:
+      paths: ["*.java", "*.kt", "*.js", "*.ts", "*.py"]
+      added: ['retry', 'tentativa', 'MAX_TENTATIVAS', 'maxAttempts', 'backoff', 'espera', 'sleep\(', 'Thread\.sleep', 'catch\s*\(\s*Exception']
+    check: |
+      1. Pior caso = tentativas × (timeout + espera). Cabe no tempo que o chamador de cima espera?
+      2. O `catch` repete erros que não passam sozinhos (4xx, config ausente)?
+      3. Erros transitórios comuns ficaram de fora (connection reset)? E os permanentes (DNS, SSL) entram?
+      4. Estado `static` mutável só para o teste controlar a espera tende a virar apontamento do Sonar.
+    ask: "No pior caso são ~<N>s de thread presa. O <chamador> ainda está esperando até lá?"
+
+  - id: RI-RES-003
+    name: Exceção no cleanup esconde a causa original
+    kind: investigation
+    severity: minor
+    when:
+      paths: ["*.java", "*.kt", "*.js", "*.ts", "*.py"]
+      added: ['finally', 'liberar', 'release', 'unlock', 'close\(', 'rollback']
+    check: |
+      1. Se o código de liberação (finally, liberar trava, fechar recurso) lançar, essa exceção substitui a
+         falha original no log e no alerta?
+      2. Existe no repo um ponto que já protege a mesma liberação com try/catch + WARNING? Sugira igualar.
+    ask: "Se o <liberar> falhar, a causa real da gravação some do log?"
+
+  - id: RI-RES-004
+    name: Consulta sem teto ou I/O que não muda o resultado
+    kind: investigation
+    severity: minor
+    when:
+      paths: ["*.java", "*.kt", "*.js", "*.ts", "*.py", "*.sql"]
+      added: ['\.list\(', 'findAll', 'filter\(', 'query', 'SELECT', 'desde', 'since', '@Index', 'limit', 'for\s*\(']
+    check: |
+      1. Listagem por data sem janela máxima nem `limit`: um parâmetro extremo carrega tudo?
+      2. O filtro por data corta registros que ainda estão pendentes e deveriam aparecer?
+      3. Leitura remota em caminho chamado várias vezes seguidas cujo resultado não altera a decisão.
+      4. Índice novo: alguma consulta filtra por ele? Vale também dentro de entidade embutida?
+    ask: "Com <parâmetro extremo> isso carrega o conjunto inteiro. Vale um teto?"

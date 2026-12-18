@@ -1,0 +1,6 @@
+# Exemplos reais por regra: a MR e o ponto de onde cada regra saiu no corpus da pessoa.
+# Opcional. Fica só na pasta da persona (fora do git) e só entra no pacote com `ri export --mode internal`.
+#
+# RI-RES-001:
+#   - {mr: "projeto!123", ponto: "helper só aplica connectTimeout", outcome: aceito}
+{}

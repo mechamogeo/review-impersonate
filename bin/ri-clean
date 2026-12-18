@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# ri-clean — remove o worktree de uma execução (ou de todas) do clone de origem.
+# uso: ri-clean <run_dir> | --all
+set -euo pipefail
+ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+DATA="${RI_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/review-impersonate}"  # dados do usuário, fora do código
+clean() {
+  local run="$1" clone
+  [ -f "$run/context.json" ] || return 0
+  clone="$(jq -r .clone "$run/context.json")"
+  if [ -d "$run/worktree" ] && [ -n "$clone" ]; then
+    git -C "$clone" worktree remove --force "$run/worktree" 2>/dev/null || rm -rf "$run/worktree"
+    git -C "$clone" worktree prune
+    echo "worktree removido: $run/worktree"
+  fi
+}
+if [ "${1:-}" = "--all" ]; then for r in "$DATA"/runs/*/; do clean "${r%/}"; done
+else clean "$(readlink -f "${1:?uso: ri-clean <run_dir> | --all}")"; fi

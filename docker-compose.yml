@@ -1,0 +1,22 @@
+# Os scanners rodam sob demanda via `docker run` (bin/ri-sast e bin/ri-dast).
+# Este arquivo existe para baixar as imagens de uma vez e para subir, quando
+# fizer sentido, o serviço opcional de busca vetorial.
+#
+#   docker compose --profile scanners pull     # baixa Semgrep e ZAP
+#   docker compose --profile vector up -d      # Qdrant (fase 2, ver docs/arquitetura.md)
+services:
+  semgrep:
+    image: semgrep/semgrep:latest
+    profiles: [scanners]
+    entrypoint: ["semgrep", "--version"]
+
+  zap:
+    image: ghcr.io/zaproxy/zaproxy:stable
+    profiles: [scanners]
+    entrypoint: ["zap.sh", "-version"]
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    profiles: [vector]
+    ports: ["127.0.0.1:6333:6333"]
+    volumes: ["./data/qdrant:/qdrant/storage"]

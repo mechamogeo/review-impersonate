@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# ri-sast — roda Semgrep (container) só nos arquivos alterados da MR e guarda
+# apenas os achados que caem em linhas adicionadas.
+#
+# uso: ri-sast <run_dir>
+#
+# Saída: <run_dir>/sast.raw.json (tudo) e <run_dir>/sast.json (só linhas novas).
+# Regras: pacotes públicos do registry + rules/semgrep/*.yaml deste repo.
+# O código não sai da máquina: o container só baixa as regras (--metrics=off).
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+RUN="$(readlink -f "${1:?uso: ri-sast <run_dir>}")"
+IMAGE="${RI_SEMGREP_IMAGE:-semgrep/semgrep:latest}"
+PACKS="${RI_SEMGREP_PACKS:-p/default p/security-audit p/secrets p/owasp-top-ten}"
+GITLEAKS_IMAGE="${RI_GITLEAKS_IMAGE:-zricethezav/gitleaks:latest}"
+TRIVY_IMAGE="${RI_TRIVY_IMAGE:-aquasec/trivy:latest}"
+# Segredos (Gitleaks) rodam sempre: é rápido, e a detecção da pipeline costuma olhar só os commits novos,
+# não o arquivo inteiro que a MR tocou. Dependências (Trivy) rodam quando a MR mexe em manifesto e a
+# pipeline não tem dependency scanning.
+LOCAL_EXTRA="${RI_LOCAL_EXTRA:-auto}"   # auto | always | never
+
+WT="$(jq -r .worktree "$RUN/context.json")"
+if [ -z "$WT" ] || [ ! -d "$WT" ]; then
+  echo '{"skipped":"sem checkout local da MR","results":[]}' > "$RUN/sast.json"
+  echo "SAST pulado: sem worktree" >&2; exit 0
+fi
+command -v docker >/dev/null || { echo '{"skipped":"docker indisponível","results":[]}' > "$RUN/sast.json"; exit 0; }
+
+# alvos = arquivos alterados que existem no head
+mapfile -t TARGETS < <(jq -r 'keys[]' "$RUN/added_lines.json" | while read -r f; do [ -f "$WT/$f" ] && echo "$f"; done)
+if [ "${#TARGETS[@]}" -eq 0 ]; then
+  echo '{"skipped":"nenhum arquivo alterado presente no head","results":[]}' > "$RUN/sast.json"; exit 0
+fi
+
+# pacotes por linguagem, conforme as extensões alteradas
+EXTS="$(printf '%s\n' "${TARGETS[@]}" | sed -n 's/.*\.\([A-Za-z0-9]*\)$/\1/p' | sort -u | tr '\n' ' ')"
+case " $EXTS " in *" java "*|*" kt "*) PACKS="$PACKS p/java p/kotlin" ;; esac
+case " $EXTS " in *" js "*|*" ts "*|*" vue "*|*" jsx "*|*" tsx "*) PACKS="$PACKS p/javascript p/typescript" ;; esac
+case " $EXTS " in *" py "*) PACKS="$PACKS p/python" ;; esac
+case " $EXTS " in *" yml "*|*" yaml "*|*" tf "*) PACKS="$PACKS p/dockerfile p/kubernetes" ;; esac
+
+CONFIGS=()
+for p in $PACKS; do CONFIGS+=(--config "$p"); done
+CONFIGS+=(--config /rules)
+
+set +e
+docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  -v "$WT:/src:ro" -v "$ROOT/rules/semgrep:/rules:ro" -v "$RUN:/out" \
+  -w /src "$IMAGE" \
+  semgrep scan "${CONFIGS[@]}" --metrics=off --no-git-ignore --quiet \
+    --json --output /out/sast.raw.json --timeout 60 --max-target-bytes 2000000 \
+    "${TARGETS[@]}" 2> "$RUN/sast.stderr.log"
+RC=$?
+set -e
+if [ ! -s "$RUN/sast.raw.json" ]; then
+  jq -n --arg rc "$RC" '{skipped: ("semgrep falhou, rc=" + $rc + " (veja sast.stderr.log)"), results: []}' > "$RUN/sast.json"
+  echo "SAST falhou (rc=$RC), veja $RUN/sast.stderr.log" >&2; exit 0
+fi
+
+python3 - "$RUN" <<'PY'
+import json, sys
+run = sys.argv[1]
+raw = json.load(open(f"{run}/sast.raw.json"))
+added = json.load(open(f"{run}/added_lines.json"))
+keep, outside = [], 0
+for r in raw.get("results", []):
+    path = r["path"]
+    lines = set(added.get(path, []))
+    span = range(r["start"]["line"], r["end"]["line"] + 1)
+    item = {
+        "rule": r["check_id"],
+        "path": path,
+        "line": r["start"]["line"],
+        "end_line": r["end"]["line"],
+        "severity": r["extra"].get("severity"),
+        "message": r["extra"].get("message", "").strip(),
+        "cwe": r["extra"].get("metadata", {}).get("cwe"),
+        "ri_rule": r["extra"].get("metadata", {}).get("ri_rule"),
+        "snippet": (r["extra"].get("lines") or "").strip()[:400],
+    }
+    if any(l in lines for l in span):
+        keep.append(item)
+    else:
+        outside += 1
+json.dump({
+    "tool": "semgrep",
+    "version": raw.get("version"),
+    "files_scanned": len(raw.get("paths", {}).get("scanned", [])),
+    "findings_on_added_lines": len(keep),
+    "findings_outside_diff_ignored": outside,
+    "errors": [e.get("message", "")[:200] for e in raw.get("errors", [])][:10],
+    "results": keep,
+}, open(f"{run}/sast.json", "w"), ensure_ascii=False, indent=2)
+print(f"semgrep: {len(keep)} achado(s) em linhas novas, {outside} fora do diff ignorado(s)", file=sys.stderr)
+PY
+
+# ---- reforço local: segredos (Gitleaks) e dependências (Trivy)
+RAN="$(jq -c '.ran // []' "$RUN/pipeline.scans.meta.json" 2>/dev/null || echo '[]')"
+want() { # tipo-de-relatorio
+  case "$LOCAL_EXTRA" in always) return 0 ;; never) return 1 ;; esac
+  [ "$1" = "secret_detection" ] && return 0
+  ! jq -e --arg t "$1" 'index($t)' <<<"$RAN" >/dev/null
+}
+rm -f "$RUN/gitleaks.json" "$RUN/trivy.json"
+
+if want secret_detection; then
+  # --redact: o valor do segredo não vai para o relatório
+  docker run --rm --user "$(id -u):$(id -g)" -v "$WT:/src:ro" -v "$RUN:/out" "$GITLEAKS_IMAGE" \
+    dir /src --no-banner --redact --exit-code 0 --report-format json --report-path /out/gitleaks.raw.json \
+    > "$RUN/gitleaks.log" 2>&1 || true
+  if [ -s "$RUN/gitleaks.raw.json" ]; then
+    # só arquivos alterados na MR, com caminho relativo ao repo
+    jq --slurpfile added "$RUN/added_lines.json" \
+      '[.[] | .File |= sub("^/src/"; "") | select(.File as $f | $added[0] | has($f))]' \
+      "$RUN/gitleaks.raw.json" > "$RUN/gitleaks.json"
+    rm -f "$RUN/gitleaks.raw.json"
+    echo "gitleaks: $(jq length "$RUN/gitleaks.json") achado(s) em arquivos alterados" >&2
+  fi
+fi
+
+MANIFEST="$(jq -r 'keys[]' "$RUN/added_lines.json" | grep -E '(^|/)(pom\.xml|build\.gradle(\.kts)?|package(-lock)?\.json|yarn\.lock|pnpm-lock\.yaml|requirements.*\.txt|pyproject\.toml|uv\.lock|go\.(mod|sum)|Dockerfile.*)$' || true)"
+if [ -n "$MANIFEST" ] && want dependency_scanning; then
+  docker volume create ri-trivy-cache >/dev/null
+  docker run --rm -v "$WT:/src:ro" -v "$RUN:/out" -v ri-trivy-cache:/root/.cache/trivy "$TRIVY_IMAGE" \
+    fs --scanners vuln --quiet --format json --output /out/trivy.json /src > "$RUN/trivy.log" 2>&1 || true
+  docker run --rm -v "$RUN:/out" alpine chown "$(id -u):$(id -g)" /out/trivy.json 2>/dev/null || true
+  [ -s "$RUN/trivy.json" ] && echo "trivy: $(jq '[.Results[]?.Vulnerabilities[]?] | length' "$RUN/trivy.json") vulnerabilidade(s)" >&2
+fi

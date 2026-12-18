@@ -1,0 +1,35 @@
+# Modelo de perfil. Copie para personas/<usuario>/persona.yaml e preencha com
+# os números de `bin/ri stats <usuario> --json`.
+persona: <usuario>
+display_name: <Nome Sobrenome>
+language: pt-BR
+corpus:
+  period: ["AAAA-MM-DD", "AAAA-MM-DD"]
+  threads_on_others_mrs: 0
+  mrs_commented: 0
+  approvals_in_period: 0
+  author_first_reply: {accepted: 0, kept_or_declined: 0, other: 0, no_reply: 0}
+
+volume:
+  comments_per_mr_median: 0
+  comments_per_mr_p75: 0
+  comments_per_mr_max: 0
+  budget:
+    - {max_added_lines: 150, max_comments: 2}
+    - {max_added_lines: 600, max_comments: 4}
+    - {max_added_lines: 100000, max_comments: 8}
+  silence_is_valid: true
+  min_confidence_to_comment: 0.6
+
+# 0 = a pessoa nunca comentou isso; 5 = é a marca dela.
+default_rule_weight: 0
+rules: {}
+#  RI-SEC-001: 4
+
+never: []
+severity_voice:
+  blocker: ""
+  major: ""
+  minor: ""
+  info: ""
+approval_blockers: []

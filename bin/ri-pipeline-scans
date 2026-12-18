@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# ri-pipeline-scans — traz os achados de segurança que a pipeline da própria MR
+# já produziu no GitLab (SAST, segredos, dependências, container, DAST), e os
+# da branch de destino para saber o que é novo na MR.
+#
+# uso: ri-pipeline-scans <run_dir>
+#
+# Saída: <run_dir>/pipeline.head.json e <run_dir>/pipeline.base.json
+# (listas de vulnerability findings). Roda no host, com o glab autenticado.
+set -euo pipefail
+
+RUN="$(readlink -f "${1:?uso: ri-pipeline-scans <run_dir>}")"
+MAX_PAGES="${RI_PIPELINE_SCAN_PAGES:-10}"
+cd "$RUN"
+
+PRJ="$(jq -r '.project_id' mr.json)"
+HEAD_PID="$(jq -r '.head_pipeline.id // empty' mr.json)"
+TARGET="$(jq -r '.target_branch' mr.json)"
+
+fetch_findings() { # pipeline_id arquivo
+  local pid="$1" out="$2" page=1 tmp
+  tmp="$(mktemp)"; echo '[]' > "$out"
+  while [ "$page" -le "$MAX_PAGES" ]; do
+    glab api "projects/$PRJ/vulnerability_findings?pipeline_id=$pid&per_page=100&page=$page" > "$tmp" 2>/dev/null || break
+    [ "$(jq 'if type=="array" then length else 0 end' "$tmp")" -gt 0 ] || break
+    jq -s 'add' "$out" "$tmp" > "$out.new" && mv "$out.new" "$out"
+    page=$((page+1))
+  done
+  rm -f "$tmp"
+}
+
+if [ -z "$HEAD_PID" ]; then
+  echo '[]' > pipeline.head.json; echo '[]' > pipeline.base.json
+  echo "pipeline: a MR não tem head pipeline" >&2; exit 0
+fi
+
+fetch_findings "$HEAD_PID" pipeline.head.json
+
+BASE_PID="$(glab api "projects/$PRJ/pipelines?ref=$TARGET&status=success&per_page=1" 2>/dev/null | jq -r '.[0].id // empty')"
+if [ -n "$BASE_PID" ]; then fetch_findings "$BASE_PID" pipeline.base.json; else echo '[]' > pipeline.base.json; fi
+
+# quais relatórios a pipeline rodou (mesmo com zero achados), pelos artefatos dos jobs
+RAN="$(glab api "projects/$PRJ/pipelines/$HEAD_PID/jobs?per_page=100" 2>/dev/null \
+  | jq -c '[.[] | select(.status=="success") | .artifacts[]?.file_type
+            | select(. == "sast" or . == "secret_detection" or . == "dependency_scanning" or . == "container_scanning" or . == "dast")] | unique' || echo '[]')"
+
+jq -n --arg head "$HEAD_PID" --arg base "${BASE_PID:-}" --argjson ran "${RAN:-[]}" \
+  --slurpfile h pipeline.head.json --slurpfile b pipeline.base.json \
+  '{head_pipeline: $head, base_pipeline: $base, ran: $ran, head_findings: ($h[0]|length), base_findings: ($b[0]|length),
+    by_type: ($h[0] | group_by(.report_type) | map({(.[0].report_type): length}) | add // {})}' > pipeline.scans.meta.json
+echo "pipeline $HEAD_PID: $(jq -c '{ran, head_findings, base_findings, by_type}' pipeline.scans.meta.json)" >&2

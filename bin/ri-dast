@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# ri-dast — varredura PASSIVA (OWASP ZAP baseline) contra um alvo informado.
+#
+# uso: ri-dast <run_dir> [url-alvo]
+#
+# Sem url, usa o alvo do projeto em <dados>/targets.yaml (modelo: targets.example.yaml). O baseline do ZAP navega e
+# observa as respostas (headers, cookies, conteúdo); ele não ataca nem faz
+# fuzzing. Mesmo assim, só aponte para ambiente seu (local, dev, stg).
+# Hosts que parecem produção são recusados, a menos de RI_DAST_ALLOW_PROD=1.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+DATA="${RI_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/review-impersonate}"  # dados do usuário, fora do código
+RUN="$(readlink -f "${1:?uso: ri-dast <run_dir> [url-alvo]}")"
+TARGET="${2:-}"
+if [ -z "$TARGET" ] && [ -f "$DATA/targets.yaml" ]; then
+  PROJECT="$(jq -r .project "$RUN/context.json")"
+  TARGET="$(python3 -c 'import sys,yaml; print((yaml.safe_load(open(sys.argv[1])).get("targets") or {}).get(sys.argv[2], ""))' "$DATA/targets.yaml" "$PROJECT" 2>/dev/null || true)"
+fi
+if [ -z "$TARGET" ]; then
+  rm -f "$RUN/dast.json"
+  echo "DAST: sem alvo (passe target:<url> ou cadastre o projeto em $DATA/targets.yaml)" >&2; exit 0
+fi
+IMAGE="${RI_ZAP_IMAGE:-ghcr.io/zaproxy/zaproxy:stable}"
+MINUTES="${RI_DAST_MINUTES:-2}"
+
+HOST="$(sed -E 's#^https?://([^/:]+).*#\1#' <<<"$TARGET")"
+case "$HOST" in
+  localhost|127.0.0.1|host.docker.internal|*.local|*dev*|*stg*|*homolog*|*staging*) ;;
+  *)
+    if [ "${RI_DAST_ALLOW_PROD:-0}" != "1" ]; then
+      jq -n --arg h "$HOST" '{skipped: ("host \($h) não parece dev/stg/local; defina RI_DAST_ALLOW_PROD=1 se tiver autorização"), alerts: []}' > "$RUN/dast.json"
+      echo "DAST recusado para $HOST" >&2; exit 0
+    fi ;;
+esac
+
+NET=()
+case "$HOST" in localhost|127.0.0.1) NET=(--network host) ;; esac
+
+mkdir -p "$RUN/zap" && chmod 777 "$RUN/zap"
+set +e
+docker run --rm "${NET[@]}" -v "$RUN/zap:/zap/wrk:rw" "$IMAGE" \
+  zap-baseline.py -t "$TARGET" -m "$MINUTES" -J zap.json -I > "$RUN/dast.stdout.log" 2>&1
+set -e
+
+if [ ! -s "$RUN/zap/zap.json" ]; then
+  jq -n '{skipped: "ZAP não gerou relatório (veja dast.stdout.log)", alerts: []}' > "$RUN/dast.json"; exit 0
+fi
+
+jq --arg target "$TARGET" '{
+  tool: "zap-baseline (passivo)", target: $target,
+  alerts: [ .site[]?.alerts[]? | {
+      name, risk: .riskdesc, cwe: .cweid, count: (.count|tonumber? // .count),
+      solution: (.solution // "" | gsub("<[^>]+>"; "") | .[0:300]),
+      samples: [ .instances[0:3][]? | {uri, method, param} ] } ]
+    | sort_by(.risk) | reverse }' "$RUN/zap/zap.json" > "$RUN/dast.json"
+echo "zap: $(jq '.alerts|length' "$RUN/dast.json") alerta(s)" >&2

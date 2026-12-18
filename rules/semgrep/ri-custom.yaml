@@ -1,0 +1,117 @@
+# Regras de padrão derivadas do catálogo. São poucas de propósito: a maior
+# parte do catálogo é investigação e não cabe em padrão sintático.
+# `metadata.ri_rule` liga o achado à regra do catálogo que o investigador confirma.
+rules:
+  - id: ri-java-log-e-relanca
+    languages: [java]
+    severity: WARNING
+    message: Loga e relança no mesmo catch. Quem captura acima tende a logar de novo (Sonar S2139).
+    metadata: {ri_rule: RI-OBS-001}
+    patterns:
+      - pattern-either:
+          - pattern: |
+              catch ($T $E) {
+                ...
+                $LOG.$LEVEL(...);
+                ...
+                throw $X;
+              }
+      - metavariable-regex:
+          metavariable: $LEVEL
+          regex: ^(severe|error|warning|warn|log)$
+
+  - id: ri-java-connect-timeout-sem-read-timeout
+    languages: [java]
+    severity: WARNING
+    message: Define timeout de conexão sem timeout de leitura no mesmo método. Se o destino aceitar a conexão e demorar, a thread fica presa.
+    metadata: {ri_rule: RI-RES-001}
+    patterns:
+      - pattern: $C.setConnectTimeout(...);
+      - pattern-not-inside: |
+          $RET $M(...) {
+            ...
+            $C.setReadTimeout(...);
+            ...
+          }
+      # Apache HttpClient: o timeout de leitura se chama socket/response timeout
+      - pattern-not-inside: |
+          $RET $M(...) {
+            ...
+            $B. ... .setSocketTimeout(...);
+            ...
+          }
+      - pattern-not-inside: |
+          $RET $M(...) {
+            ...
+            $B. ... .setResponseTimeout(...);
+            ...
+          }
+
+  - id: ri-java-fallback-permissivo-em-dependencia-opcional
+    languages: [java]
+    severity: WARNING
+    message: Dependência opcional com instância padrão criada à mão. Se o bean não for injetado, vale a configuração default, sem aviso.
+    metadata: {ri_rule: RI-SIL-001}
+    pattern: |
+      @Autowired(required = false)
+      $T $F = new $T(...);
+
+  - id: ri-java-catch-amplo-em-laco-de-tentativas
+    languages: [java]
+    severity: INFO
+    message: catch (Exception) dentro de laço de tentativas repete também erros que não passam sozinhos (4xx, configuração).
+    metadata: {ri_rule: RI-RES-002}
+    patterns:
+      - pattern-either:
+          - pattern: |
+              for (...) {
+                ...
+                try { ... } catch (Exception $E) { ... }
+                ...
+              }
+          - pattern: |
+              while (...) {
+                ...
+                try { ... } catch (Exception $E) { ... }
+                ...
+              }
+
+  - id: ri-js-catch-vazio
+    languages: [javascript, typescript]
+    severity: INFO
+    message: catch vazio engole o erro (Sonar S2486).
+    metadata: {ri_rule: RI-CLN-002}
+    pattern-either:
+      - pattern: try { ... } catch ($E) { }
+      - pattern: try { ... } catch { }
+
+  - id: ri-js-credencial-na-query-string
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Credencial lida da query string fica no request log do gateway e do Cloud Run, mesmo que a aplicação não logue.
+    metadata: {ri_rule: RI-SEC-005}
+    patterns:
+      - pattern: $REQ.query.$K
+      - metavariable-regex:
+          metavariable: $K
+          regex: (?i)^(api_?key|token|pass(word)?|secret|auth)$
+
+  - id: ri-py-credencial-na-query-string
+    languages: [python]
+    severity: WARNING
+    message: Credencial lida da query string fica no request log do load balancer, mesmo que a aplicação não logue.
+    metadata: {ri_rule: RI-SEC-005}
+    patterns:
+      - pattern: $REQ.args.get("$K", ...)
+      - metavariable-regex:
+          metavariable: $K
+          regex: (?i)^(api_?key|token|pass(word)?|secret|auth)$
+
+  - id: ri-js-ip-do-primeiro-xff
+    languages: [javascript, typescript]
+    severity: INFO
+    message: Usa o primeiro item do X-Forwarded-For. Ele só é confiável se a borda sobrescrever o header em vez de acrescentar.
+    metadata: {ri_rule: RI-SEC-004}
+    pattern-either:
+      - pattern: $H["x-forwarded-for"].split(",")[0]
+      - pattern: $H['x-forwarded-for'].split(',')[0]
