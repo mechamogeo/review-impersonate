@@ -123,4 +123,5 @@ ri sandbox run "$RUN" padrao --mode container --humanize
 | `RI_LOCAL_EXTRA` | `auto` | `always` ou `never` para o Trivy local |
 | `RI_DAST_ALLOW_PROD` | `0` | `1` libera o DAST contra host que não pareça local, dev ou stg |
 | `RI_PROVIDER` | `claude` | Agente padrão do `ri sandbox run` |
+| `RI_UV_KEEP_INDEXES` | `0` | `1` mantém os registros de pacotes do seu ambiente. Por padrão os comandos usam só o PyPI |
 | `CLAUDE_CODE_OAUTH_TOKEN` | arquivo | Token do modo container, no lugar do arquivo `oauth-token` |

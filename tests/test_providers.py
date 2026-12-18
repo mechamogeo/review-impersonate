@@ -157,3 +157,13 @@ def test_pasta_de_execucao_vazia_e_recusada(tmp_path, monkeypatch):
         with pytest.raises(ValueError, match="não é a pasta de uma execução"):
             cli._run_dir(value)
     assert not list(tmp_path.iterdir()), "nada pode ser gravado na pasta atual"
+
+
+def test_instalacao_ignora_registros_privados_do_ambiente():
+    """Dotfiles de empresa exportam UV_EXTRA_INDEX_URL; o wrapper não pode herdar isso."""
+    root = Path(__file__).parent.parent
+    for script in ("bin/ri", "install.sh"):
+        text = (root / script).read_text()
+        assert "-u UV_EXTRA_INDEX_URL" in text and "-u PIP_EXTRA_INDEX_URL" in text, script
+        assert "--no-config" in text and "--default-index https://pypi.org/simple" in text, script
+        assert "--locked" in text, script

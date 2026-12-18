@@ -50,7 +50,15 @@ for t in glab jq python3 docker git uv; do
   command -v "$t" >/dev/null || echo "aviso: '$t' não está no PATH"
 done
 command -v uv >/dev/null || echo "aviso: 'uv' não encontrado; bin/ri (route, stats, db, export) não vai rodar"
-(cd "$ROOT" && uv sync --quiet --locked) && "$ROOT/bin/ri" check
+# Só PyPI, nas versões de uv.lock: índices extras do ambiente são ignorados (veja bin/ri).
+if [ "${RI_UV_KEEP_INDEXES:-0}" = "1" ]; then
+  (cd "$ROOT" && uv sync --quiet --locked)
+else
+  (cd "$ROOT" && env -u UV_EXTRA_INDEX_URL -u UV_INDEX_URL -u UV_DEFAULT_INDEX -u UV_INDEX -u UV_FIND_LINKS \
+    -u PIP_EXTRA_INDEX_URL -u PIP_INDEX_URL -u PIP_FIND_LINKS \
+    uv sync --quiet --locked --no-config --default-index https://pypi.org/simple)
+fi
+"$ROOT/bin/ri" check
 DATA="${RI_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/review-impersonate}"
 mkdir -p "$DATA/personas"
 [ -f "$DATA/targets.yaml" ] || cp "$ROOT/targets.example.yaml" "$DATA/targets.yaml"

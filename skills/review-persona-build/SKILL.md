@@ -15,6 +15,8 @@ RI_HOME="$(dirname "$(dirname "$(readlink -f "$RI_SKILL")")")"   # código: chec
 DADOS="$("$RI_HOME/bin/ri" paths | sed -n 's/^dados=//p')"
 ```
 
+Chame sempre `"$RI_HOME/bin/ri"`, nunca `uv`, `pip` ou `python` direto.
+
 Nos passos abaixo, `personas/<usuario>/` e `corpus/<usuario>/` ficam em `$DADOS` (fora do código e
 do git). Os modelos ficam em `$RI_HOME/personas/_template/`.
 

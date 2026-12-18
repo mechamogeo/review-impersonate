@@ -88,6 +88,7 @@ Os comandos dos agentes além do Claude Code ficam em `providers/presets.yaml`. 
 
 - Python com `pydantic` para tudo que é lido ou gravado em disco.
 - `ruff` com linha de 120 colunas e `ty` sem erros.
+- O `bin/ri` e o `install.sh` chamam o `uv` ignorando índices de pacotes do ambiente (`--no-config`, `--default-index` do PyPI e as variáveis `UV_*`/`PIP_*` de índice removidas). Não tire isso: é o que impede a instalação de depender de um registro privado.
 - Os scripts em `bin/` são bash com `set -euo pipefail`. `bin/review-impersonate` e `bin/ri` são o mesmo comando; o nome longo existe porque o Ruby também tem um `ri`.
 - Código lê de `root()` e dados do usuário de `data_root()` (`src/review_impersonate/paths.py`). Nada do usuário é gravado na pasta do código.
 - Comentários e mensagens em português.

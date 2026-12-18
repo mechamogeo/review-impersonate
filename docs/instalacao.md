@@ -117,6 +117,14 @@ O script liga as skills e os agentes em `~/.claude` por symlink, liga os comando
 
 Escolha um dos dois modos. Com o plugin e o clone ligados ao mesmo tempo, as skills e os agentes aparecem duplicados.
 
+## Registros privados de pacotes
+
+O projeto só usa pacotes públicos do PyPI, nas versões travadas em `uv.lock`. Algumas empresas configuram o `uv` ou o `pip` com um registro privado extra, por variável de ambiente (`UV_EXTRA_INDEX_URL`, `PIP_EXTRA_INDEX_URL`) ou por arquivo de configuração. Os comandos do review-impersonate ignoram essas configurações e falam só com o PyPI. Sem isso, a primeira instalação consulta o registro privado e falha para quem não tem acesso a ele.
+
+Se você depende de um espelho interno do PyPI e quer manter os seus índices, defina `RI_UV_KEEP_INDEXES=1`.
+
+Não apague o `uv.lock` para contornar um erro de instalação: sem ele o `uv` resolve tudo de novo e consulta todos os registros configurados, inclusive o privado.
+
 ## Primeira revisão
 
 ```

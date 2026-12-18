@@ -1,4 +1,15 @@
 #!/usr/bin/env bash
-# ri — CLI Python do projeto (route, stats, check, validate, db, export, import, paths), via uv.
+# ri — CLI Python do projeto (route, stats, check, validate, db, export, import, paths, providers), via uv.
+#
+# O projeto só depende de pacotes públicos do PyPI, nas versões travadas em uv.lock. Índices extras
+# que venham do ambiente (UV_EXTRA_INDEX_URL de dotfiles de empresa, pip.conf, uv.toml do usuário)
+# são ignorados aqui: sem isso a instalação consulta um registro privado que não tem nada a ver com
+# o projeto, e falha para quem não tem acesso a ele. Para usar os seus índices mesmo assim (um
+# espelho interno do PyPI, por exemplo), defina RI_UV_KEEP_INDEXES=1.
 ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
-exec env RI_HOME="$ROOT" uv run --quiet --locked --project "$ROOT" ri "$@"
+if [ "${RI_UV_KEEP_INDEXES:-0}" = "1" ]; then
+  exec env RI_HOME="$ROOT" uv run --quiet --locked --project "$ROOT" ri "$@"
+fi
+exec env -u UV_EXTRA_INDEX_URL -u UV_INDEX_URL -u UV_DEFAULT_INDEX -u UV_INDEX -u UV_FIND_LINKS \
+  -u PIP_EXTRA_INDEX_URL -u PIP_INDEX_URL -u PIP_FIND_LINKS \
+  RI_HOME="$ROOT" uv run --quiet --locked --no-config --default-index https://pypi.org/simple --project "$ROOT" ri "$@"

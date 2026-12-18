@@ -42,6 +42,8 @@ RI_HOME="$(dirname "$(dirname "$(readlink -f "$RI_SKILL")")")"   # código: chec
 ```
 
 Se `RI_HOME` não resolver, use o diretório-base desta skill informado no topo e suba dois níveis.
+Chame sempre `"$RI_HOME/bin/ri"`, nunca `uv`, `pip` ou `python` direto: o `bin/ri` instala as dependências
+travadas só do PyPI, e uma chamada direta pode cair num registro privado configurado na máquina.
 O código e os dados ficam separados: personas de pessoas reais, execuções e corpus moram em
 `$RI_DATA` (padrão `~/.local/share/review-impersonate`), nunca dentro da pasta do código.
 
