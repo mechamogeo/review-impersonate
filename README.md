@@ -25,7 +25,7 @@ O resultado é um arquivo `review.md` na sua máquina, marcado como simulação.
 ## O que você recebe
 
 - **Revisão no estilo de alguém.** Os pontos que a pessoa costuma levantar, no volume e no tom dela. Sem `as:`, sai uma revisão neutra, com todas as regras no mesmo peso.
-- **Catálogo de regras.** 47 regras em 6 grupos (comportamento, segurança, concorrência, contratos e testes, entrega, acabamento), cada uma com gatilho, roteiro de investigação e forma de pergunta.
+- **Catálogo de regras.** 58 regras em 7 grupos (comportamento, segurança, concorrência, contratos e testes, entrega, acabamento, infra), cada uma com gatilho, roteiro de investigação e forma de pergunta.
 - **Scanners como ponto de partida.** Achados da pipeline da MR, Semgrep, Gitleaks, Trivy e ZAP passivo entram unificados. O que cai em linha nova precisa de uma resposta na revisão.
 - **Do menor modelo para o maior.** Haiku lê em volume, Sonnet confere e redige, e Opus só entra quando sobra um ponto bloqueante.
 - **Tudo local.** Personas, comentários coletados e execuções ficam numa pasta sua, fora do código do plugin. Nada é publicado.

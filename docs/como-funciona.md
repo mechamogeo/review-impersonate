@@ -38,7 +38,7 @@ em `candidates.json`), então a mesma MR começa sempre do mesmo jeito.
 ## Estrutura do repositório e dos dados
 
 ```
-rules/catalog/*.yaml      catálogo compartilhado: 47 regras em 6 grupos (id, gatilho, roteiro, pergunta)
+rules/catalog/*.yaml      catálogo compartilhado: 58 regras em 7 grupos (id, gatilho, roteiro, pergunta)
 rules/semgrep/*.yaml      a parte do catálogo que cabe em padrão sintático
 rules/escrita.md          sinais de texto gerado por IA a cortar em qualquer revisão
 personas/padrao/          perfil neutro, usado quando não há `as:`

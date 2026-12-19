@@ -29,7 +29,7 @@ Os exemplos abaixo usam a forma curta.
 | `sandbox:container` | O mesmo dentro de um container, sem credencial do GitLab. Veja [instalação](instalacao.md#modo-container). |
 | `provider:<nome>` | No modo sandbox, troca o agente que executa as etapas com modelo. O padrão é `claude` |
 | `target:<url>` | Liga o DAST passivo contra um ambiente local, de dev ou de stg. |
-| `version:<n>` | Revisa a N-ésima versão da MR (1 = como foi aberta). Serve para comparar com a revisão real. |
+| `version:<n>` | Revisa a N-ésima versão da MR (1 = como foi aberta), sem os comentários feitos depois dela e com a descrição que a MR tinha na época, quando o GitLab guarda esse histórico. Serve para comparar com a revisão real. |
 | `-- <pedido>` | Texto livre para esta revisão: o que olhar com mais cuidado, o que ignorar, contexto. |
 
 Exemplos:

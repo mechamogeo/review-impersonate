@@ -110,6 +110,29 @@ rules:
       4. Texto de observação exibido ao usuário ficou desatualizado pela mudança?
     ask: "O comentário diz <X>, mas pelo que vi <Y>. Vale ajustar o texto?"
 
+  - id: RI-PRD-004
+    name: A premissa ou a causa declarada na MR não se sustenta
+    kind: investigation
+    severity: major
+    when:
+      # Correção declarada no título ou na descrição, ou destino já existente que muda de valor na configuração.
+      mr: ['causa', 'incidente', 'corrig', 'resolv', '\bfix', '\bbug\b', 'n[aã]o funciona', 'quebra', 'paridade']
+      paths: ["*.yml", "*.yaml", "*.json", "*.tf", "*.hcl", "*.properties", "*.env*"]
+      exclude_paths: ["*package.json", "*package-lock.json", "*.lock", "*-lock.*", "*tsconfig*.json"]
+      removed: ['\b(target|upstream|host|hostname|url|endpoint|protocols?)\b']
+    check: |
+      1. Qual problema a descrição diz resolver, e qual causa ela aponta? Escreva em uma frase.
+      2. A causa se confirma no código ou na configuração? Siga o caminho real (o script, o plugin, a rota) e
+         veja se o comportamento descrito acontece.
+      3. A mudança está na camada certa? Ajuste de conexão da aplicação feito no gateway, por exemplo, não
+         chega onde precisa e pode derrubar o que funcionava.
+      4. Se a causa fosse real, o histórico mostraria outros casos iguais? Mudanças anteriores do mesmo tipo
+         passaram sem o problema?
+      5. Separe o que da MR resolve o problema do que entrou por uma premissa não confirmada. A segunda parte
+         pode sair.
+      O que não der para confirmar pelo repositório vira pergunta sobre o motivo da mudança, não afirmação.
+    ask: "Poderia explicar o motivo dessa alteração? Pelo que vi, <o que a configuração faz de fato>."
+
   - id: RI-OBS-001
     name: Nível e duplicidade de log
     kind: investigation

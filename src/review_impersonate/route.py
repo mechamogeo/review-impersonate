@@ -22,7 +22,7 @@ HUNK = re.compile(r"@@ -(\d+)(?:,\d+)? \+(\d+)")
 Line = tuple[int, str]
 
 # Grupos que cabem juntos num mesmo investigador (menos agentes, menos contexto repetido).
-MERGE = (("seguranca", "comportamento"), ("entrega", "acabamento"))
+MERGE = (("seguranca", "comportamento"), ("entrega", "acabamento", "infra"))
 # Regra do catálogo que recebe cada tipo de achado de scanner (quando o achado não traz `ri_rule`).
 SCAN_KIND_RULE = {
     "sast": "RI-SAST-001",

@@ -1,0 +1,148 @@
+# Infra e configuração declarativa: gateway de API, pipeline, Kubernetes, IaC e acessos.
+# O diff costuma ser só YAML, JSON ou HCL, e o erro quase nunca é de sintaxe: o valor aponta
+# para o lugar errado, a declaração está no arquivo errado, ou a mudança abre mais do que precisa.
+# Quase tudo aqui se confere comparando com os arquivos vizinhos e com o README do repositório.
+group: infra
+category: infra
+rules:
+  - id: RI-ENV-001
+    name: Valor de configuração aponta para outro ambiente ou não bate com o alvo real
+    kind: investigation
+    severity: major
+    when:
+      paths: ["*.yml", "*.yaml", "*.json", "*.tf", "*.tfvars", "*.hcl", "*.env*", "*.properties", "*.toml"]
+      exclude_paths: ["*package.json", "*package-lock.json", "*.lock", "*-lock.*", "*tsconfig*.json"]
+      added: ['(^|[^a-z])(dev|stg|hml|prd|prod)([^a-z]|$)', 'staging|homolog|production|sandbox', 'https?://', '\b(host|hostname|port|url|uri|endpoint|instance|database|target|upstream)\b', 'svc\.cluster\.local']
+    check: |
+      1. O nome do arquivo ou da pasta diz o ambiente (dev, stg, prd). Cada valor novo aponta para um recurso
+         desse mesmo ambiente? Procure instância de banco, projeto, host, fila e variável com o nome de outro ambiente.
+      2. Compare com o arquivo irmão do outro ambiente: o que deveria mudar entre os dois mudou, e o que foi
+         copiado sem trocar?
+      3. Host, porta e protocolo batem com o que o serviço de destino expõe (porta do Service e do container,
+         http ou https, nome interno do cluster, barra no fim da URL)? Confira no manifesto ou no repositório
+         do serviço quando ele estiver disponível.
+      4. O que não der para provar pelo repositório vira pergunta curta sobre o valor, citando a linha.
+    ask: "Esse <valor> no arquivo de <ambiente> aponta para <outro ambiente>. Está correto?"
+
+  - id: RI-CFG-001
+    name: Declaração no lugar errado, duplicada ou de algo que não existe no ambiente
+    kind: investigation
+    severity: minor
+    when:
+      paths: ["*.yml", "*.yaml", "*.json", "*.tf", "*.hcl"]
+      exclude_paths: ["*package.json", "*package-lock.json", "*.lock", "*-lock.*", "*tsconfig*.json"]
+      # Todo arquivo de configuração alterado tem um lugar certo; os padrões abaixo só dão pistas melhores.
+      added: ['^\s*(- )?(name|username|services?|routes?|consumers?|upstreams?|targets?|kind|resource|module|namespace)\b']
+      any_change: true
+      deleted_file: true
+    check: |
+      1. O repositório organiza os arquivos por ambiente, time, namespace ou serviço? Leia o README e os
+         vizinhos da pasta. O arquivo novo ou movido está onde essa regra manda?
+      2. O recurso declarado já tem arquivo em outro ponto do repositório (uma pasta de legado, por exemplo)?
+         Arquivo novo para algo que já existe duplica a declaração; o ajuste vai no arquivo existente.
+      3. O que o arquivo descreve existe no ambiente indicado? Declarar em stg um serviço que só roda em dev
+         e prd deixa o repositório diferente da infraestrutura.
+      4. Remoção ou mudança de pasta: alguém ainda depende da declaração antiga (chamada pelo endereço legado,
+         credencial compartilhada)?
+      5. Item novo num arquivo genérico ou de legado quando o padrão atual é declarar junto do serviço. Ou o
+         contrário: item de outro serviço dentro do arquivo deste.
+      6. Arquivo que não pertence ao repositório ou à MR: saída de ferramenta local, arquivo de outro repositório.
+    ask: "Esse serviço já tem arquivo em <caminho>. Que tal ajustar lá e remover o novo?"
+
+  - id: RI-CFG-002
+    name: Configuração redundante, morta ou fora do padrão já usado no repositório
+    kind: investigation
+    severity: minor
+    when:
+      paths: ["*.yml", "*.yaml", "*.json", "*.tf", "*.hcl"]
+      exclude_paths: ["*package.json", "*package-lock.json", "*.lock", "*-lock.*", "*tsconfig*.json"]
+      added: ['plugins?:', 'routes?:', 'protocols?:', 'weight:\s*0', 'pre-function', 'post-function', 'headers?:', 'strip_path', 'path.?prefix', '\brbac\b', 'kind:\s*(Cluster)?Role']
+    check: |
+      1. A linha nova muda algum comportamento? Procure rota que o prefixo do serviço já cobre, destino com
+         peso zero, protocolo ou cabeçalho que nada usa, arquivo de permissão que o padrão já concede.
+      2. O plugin ou a política está no nível certo? Se vale para todas as rotas, o lugar é o serviço; exceção
+         por rota só quando há rotas com regras diferentes.
+      3. O repositório já resolve o mesmo problema de outro jeito? Compare com dois vizinhos: plugin nativo
+         no lugar de código inline, parâmetro padrão do repositório (índice de banco do rate limit, por exemplo).
+      4. Serviço novo copiando herança de legado (cabeçalho antigo, formato antigo) que só os serviços
+         migrados precisam manter.
+      5. Se a descrição diz que a linha é necessária, descreva o que acontece sem ela.
+    ask: "Isso aqui não é necessário: <motivo>. Pode remover?"
+
+  - id: RI-CFG-003
+    name: Nome ou formato fora da convenção do repositório, quando a convenção tem motivo
+    kind: investigation
+    severity: minor
+    when:
+      paths: ["*.yml", "*.yaml", "*.json", "*.tf", "*.hcl"]
+      exclude_paths: ["*package.json", "*package-lock.json", "*.lock", "*-lock.*", "*tsconfig*.json"]
+      added: ['\b(name|username|key|custom_id)\s*:', '\benv\b', '\$\{\{?', '[A-Z][A-Z0-9]+_[A-Z0-9_]{6,}', 'base_?path', 'prefix']
+    check: |
+      1. Como os vizinhos nomeiam o mesmo tipo de item (consumidor, variável, rota, recurso)? Extraia o padrão
+         de três exemplos do repositório e compare com o nome novo.
+      2. O nome carrega informação que o padrão exige (quem chama e quem é chamado, time, ambiente)? Um nome
+         trocado aponta para o serviço errado.
+      3. O formato tem restrição técnica? Variável de CI só aceita letras, números e sublinhado; valor com
+         interpolação sem aspas quebra a conversão de YAML para JSON; um sufixo a mais muda o nome da variável
+         que a pipeline procura.
+      4. Nome genérico em espaço compartilhado (`/api`, `/logs`) colide com os de outros times: pede prefixo.
+      5. Mostre o de/para exato e o motivo. Nome diferente só por gosto não é assunto.
+    ask: "Poderia ajustar o nome conforme o padrão? De: <atual>. Para: <esperado>. <motivo técnico>."
+
+  - id: RI-NET-001
+    name: Rota ou serviço exposto além do necessário
+    kind: investigation
+    severity: major
+    when:
+      paths: ["*.yml", "*.yaml", "*.json", "*.tf", "*.hcl"]
+      exclude_paths: ["*package.json", "*package-lock.json", "*.lock", "*-lock.*", "*tsconfig*.json"]
+      added: ['ip-restriction', '\b(allow|deny|hosts)\s*:', 'ingress', 'allow.?unauthenticated', 'key-auth', '\bacl\b', '\bcors\b', '\d+\.\d+\.\d+\.\d+/\d+', 'source_ranges', 'firewall']
+    check: |
+      1. Para cada rota ou serviço novo, diga quem consegue chamar: internet, rede interna, VPN, um parceiro.
+         Bate com quem precisa chamar?
+      2. Rotas do mesmo serviço com proteções diferentes: pela precedência do roteador (o caminho mais longo
+         ganha), existe um caminho que chega ao mesmo endpoint sem autenticação?
+      3. Lista de IPs: em produção sobram blocos que só fazem sentido em dev (VPN, escritório)? Em dev faltam
+         os blocos de quem testa?
+      4. Restrição e host coerentes: restrição que só libera IP público numa rota que também declara o host
+         interno bloqueia quem chama por dentro.
+      5. Serviço atrás do gateway precisa de entrada pública própria? Se o gateway já alcança por dentro, a
+         entrada pode ser interna.
+      6. Limite de uso ou plugin no nível do serviço que pega o tráfego interno junto com o público.
+    ask: "Em produção, <bloco ou rota> continua liberado. Precisa mesmo, ou dá para manter só <o necessário>?"
+
+  - id: RI-IAM-001
+    name: Acesso ou credencial mais amplo que a necessidade
+    kind: investigation
+    severity: major
+    when:
+      paths: ["*.yml", "*.yaml", "*.json", "*.tf", "*.hcl"]
+      exclude_paths: ["*package.json", "*package-lock.json", "*.lock", "*-lock.*", "*tsconfig*.json"]
+      added: ['roles/', '\broles?\s*[:=]', 'members?\s*[:=]', 'binding', 'serviceAccount', 'secret', 'token', 'credential', 'consumers?:', 'keyauth']
+      mr: ['tempor[aá]ri', 'pontual', 'hackath', 'at[eé] o dia', 'durante o']
+    check: |
+      1. A necessidade tem data para acabar (um evento, uma migração, um teste)? Acesso declarado no repositório
+         fica até alguém lembrar de remover. Veja se o caminho certo é uma concessão com expiração.
+      2. O papel pedido é o menor que resolve? Compare com o que a descrição diz que a pessoa ou o serviço vai fazer.
+      3. Credencial entre serviços: cada consumidor tem a sua? Chave igual para dois consumidores impede revogar
+         um só e esconde quem chamou.
+      4. Segredo novo reaproveita o valor de outro? Algumas ferramentas recusam valor repetido; diga o que acontece.
+    ask: "Esse acesso é só para <evento>? Se for, que tal conceder com expiração em vez de deixar permanente no repositório?"
+
+  - id: RI-CAP-001
+    name: Dimensionamento de produção fora do piso ou da prática do time
+    kind: investigation
+    severity: minor
+    when:
+      paths: ["*.yml", "*.yaml", "*.json", "*.tf", "*.tfvars"]
+      exclude_paths: ["*package.json", "*package-lock.json", "*.lock", "*-lock.*", "*tsconfig*.json"]
+      added: ['replicas', 'requests', 'limits', 'cpu', 'memory', 'autoscal', '\bhpa\b', 'scale(Down|Up)', 'selectPolicy', '(min|max)_?instances']
+    check: |
+      1. Em produção, o mínimo de réplicas deixa o serviço de pé durante a troca de um nó ou de um pod? Uma
+         réplica só é ponto único de falha.
+      2. `requests` e `limits` seguem o que os serviços vizinhos usam? Request alto em pod ocioso reserva CPU que
+         ninguém usa e faz o cluster criar nós sem necessidade; request baixo demais derruba sob carga.
+      3. Política de escala: com poucas réplicas, qual regra (por quantidade ou por percentual) acaba valendo?
+         Faça a conta com os números reais do serviço.
+      4. O valor foi pensado para cada ambiente, ou copiado de dev para produção?
+    ask: "Favor colocar no mínimo <N> réplicas em produção."

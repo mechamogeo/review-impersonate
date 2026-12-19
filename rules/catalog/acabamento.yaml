@@ -75,6 +75,71 @@ rules:
       com o ajuste e avisar o autor, em vez de só comentar.
     ask: "Detalhe menor: isso tende a virar apontamento do Sonar (<regra>). Que tal <ajuste>?"
 
+  - id: RI-CLN-003
+    name: Código novo recria o que o projeto, o framework ou a plataforma já oferece
+    kind: investigation
+    severity: minor
+    when:
+      paths: ["*.java", "*.kt", "*.ts", "*.js", "*.vue", "*.py", "*.scss", "*.css"]
+      added: ['class \w+(Util|Utils|Helper|Client|Converter|Wrapper|Handler)\b', 'static final String \w+ = "', 'String\.format\(.*[?&]\w+=', '"\?\w+=', 'new (OkHttpClient|RestTemplate|HttpClient)|HttpClient\.newBuilder|HttpURLConnection|axios\.create', 'randomUUID', '\.trim\(\)', 'url\(["'']?data:', 'font-size:\s*[\d.]+(rem|px)', 'x-forwarded-for', '\b(model|prompt)\w*\s*[:=]\s*["'']', '\benum (class )?\w+']
+    check: |
+      1. Liste o que a MR cria de apoio: helper, util, cliente HTTP, conversor, constante, enum, exceção,
+         leitura de configuração, variável de estilo.
+      2. Para cada item, procure no repositório um equivalente em uso (mesmo domínio, mesmo sufixo, pastas
+         de `util`, `common` ou `shared`, estilos globais). Abra o candidato e confirme que cobre o caso.
+      3. O framework ou a linguagem já entrega isso? Construtor de URI, constante de cabeçalho padrão,
+         modificador de binding, utilitário de texto ou de coleção que já está nas dependências.
+      4. A plataforma já entrega o dado? Id de rastreio que chega na requisição, IP do cliente em cabeçalho
+         da borda, fallback do próprio SDK de feature flag.
+      5. Valor que tende a mudar (modelo, prompt, limite, URL) ficou fixo no código enquanto o projeto tem
+         um mecanismo de configuração para valores assim?
+      Só é achado com o equivalente em mãos: cite o caminho ou o nome exato. Sem isso, não comente.
+    ask: "Já existe <equivalente> em <caminho>. Dá para usar aqui em vez de criar <novo>?"
+
+  - id: RI-CLN-004
+    name: Estrutura maior ou mais repetida do que a mudança precisa
+    kind: investigation
+    severity: minor
+    when:
+      paths: ["*.java", "*.kt", "*.ts", "*.js", "*.vue", "*.py", "*.json"]
+      exclude_paths: ["*package.json", "*package-lock.json", "*.lock", "*-lock.*", "*tsconfig*.json"]
+      added: ['catch\s*\(', 'CompletableFuture|Future<|new Promise\(|setTimeout\(', 'class \w+Exception', 'class \w+(Result|Wrapper)\b', 'else if|\bwhen\s*[({]|switch\s*\(', 'v-else-if', 'fallback', 'private \w+(<[^>]+>)? \w+\([^)]*\)\s*\{', 'const \w+ = \([^)]*\) =>']
+    check: |
+      1. Função, helper ou classe nova com um único chamador e corpo de uma expressão: o que se perde se
+         ficar no próprio ponto de uso?
+      2. `try/catch`, fallback ou log em volta de uma chamada que já trata o erro e já registra. Abra a
+         chamada e confirme antes de dizer que é redundante.
+      3. Exceção ou tipo de resultado novo que só embrulha outro: o tratador de erros ou o tipo que o
+         projeto já usa resolve?
+      4. Chamada assíncrona (future, promise, timer) num fluxo que é síncrono, ou espera em teste que não
+         espera nada.
+      5. Arquivo, manifesto ou lista que repete outra fonte do próprio diff: quantos lugares passam a
+         precisar da mesma alteração?
+      6. Casos tratados um a um com os mesmos campos (um ramo por código, por variante, por evento): cabem
+         numa tabela, enum ou registro, de modo que o próximo caso seja só uma entrada?
+      Vale quando o ganho tem nome: um lugar a menos para manter, um caminho de erro a menos, um caso novo
+      sem refatorar. Preferência de sintaxe não entra.
+    ask: "<Estrutura> existe só para <uso único>. Faz sentido manter, ou dá para <forma direta>?"
+
+  - id: RI-CLN-005
+    name: Nome, idioma ou lugar de arquivo destoa do código vizinho
+    kind: investigation
+    severity: info
+    when:
+      paths: ["*.java", "*.kt", "*.ts", "*.js", "*.vue", "*.py"]
+      added: ['^\s+(public |private |protected |static )*(enum|record|interface) \w+', 'class \w+(Exception|DTO)\b', '@(Path|RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping)\(', '@\w+\.(get|post|put|delete)\(', '@Test|@ParameterizedTest|def test_', '@(JsonProperty|SerializedName)\(', '\bjava\.\w+\.[A-Z]\w+ \w+']
+    check: |
+      1. Para cada classe, campo, rota, exceção ou teste novo, abra dois ou três vizinhos da mesma pasta e
+         compare: idioma dos nomes, caixa (camelCase, snake_case), sufixos, formato do nome de teste.
+      2. Tipo aninhado (enum, record) onde os vizinhos mantêm um arquivo por tipo, ou o contrário.
+      3. Rota ou chave nova em um idioma quando o restante do contrato está em outro.
+      4. Mensagens de log e de erro seguem o idioma das que já existem no arquivo?
+      5. Nome qualificado completo no meio do código quando o arquivo importa os demais tipos.
+      Só é achado com a convenção demonstrada em pelo menos dois vizinhos; cite-os. Se o repositório
+      mistura os dois jeitos, vira pergunta sobre qual seguir, não pedido. Formatação pura (espaço, quebra
+      de linha, ordem de import) fica com o linter.
+    ask: "Os vizinhos (<arquivo A>, <arquivo B>) usam <convenção>. Aqui é para seguir o mesmo, ou mudou de propósito?"
+
   - id: RI-SCP-001
     name: Ponto fora do diff, mas causado ou exposto por ele
     kind: investigation

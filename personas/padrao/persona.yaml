@@ -23,6 +23,9 @@ rules:
   RI-UX-003: 3
   RI-CLN-001: 3
   RI-CLN-002: 3
+  RI-CLN-003: 3
+  RI-CLN-004: 3
+  RI-CLN-005: 3
   RI-SCP-001: 3
   RI-BEH-001: 3
   RI-BEH-002: 3
@@ -65,6 +68,14 @@ rules:
   RI-SAST-001: 3
   RI-SCA-001: 3
   RI-DAST-001: 3
+  RI-PRD-004: 3
+  RI-ENV-001: 3
+  RI-CFG-001: 3
+  RI-CFG-002: 3
+  RI-CFG-003: 3
+  RI-NET-001: 3
+  RI-IAM-001: 3
+  RI-CAP-001: 3
 never:
 - estilo e formatação
 - preferência de sintaxe sem efeito observável

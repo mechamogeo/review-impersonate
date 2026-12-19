@@ -48,6 +48,55 @@ if [ -n "$VERSION" ]; then
   BASE_SHA="$(jq -r .base_commit_sha <<<"$VJSON")"
   HEAD_SHA="$(jq -r .head_commit_sha <<<"$VJSON")"
   glab api "projects/$ENC/merge_requests/$IID/versions/$VID" | jq '{changes: .diffs}' > changes.json
+  # Depois do merge o GitLab apaga os arquivos de diff das versões antigas (state "without_files") e
+  # devolve a lista vazia. O diff sai então da comparação direta entre os commits da versão.
+  if [ "$(jq '.changes | length' changes.json)" = "0" ]; then
+    glab api "projects/$ENC/repository/compare?from=$BASE_SHA&to=$HEAD_SHA" | jq '{changes: .diffs}' > changes.json
+  fi
+  [ "$(jq '.changes | length' changes.json)" != "0" ] || { echo "a versão $VERSION não tem diff disponível no GitLab" >&2; exit 1; }
+  CUT="$(jq -r .created_at <<<"$VJSON")"
+  # A descrição em mr.json é a de hoje. Se foi editada depois da versão, pode citar o que a revisão real
+  # apontou. Onde o GitLab guarda o histórico da descrição, volta o texto que valia quando a versão foi
+  # criada; onde não guarda, fica a atual, com aviso.
+  EDITED_AFTER="$(jq --arg cut "$CUT" '
+    def ts: sub("\\.[0-9]+"; "") | fromdateiso8601;
+    [ (. // [])[] | .notes[] | select(.system and (.body | startswith("changed the description")) and ((.created_at | ts) > ($cut | ts))) ] | length
+  ' discussions.json)"
+  if [ "$EDITED_AFTER" != "0" ]; then
+    glab api graphql --paginate -f p="$PROJECT" -f i="$IID" -f query='
+      query($p: ID!, $i: String!, $endCursor: String) { project(fullPath: $p) { mergeRequest(iid: $i) {
+        notes(first: 100, after: $endCursor, filter: ONLY_ACTIVITY) { pageInfo { hasNextPage endCursor }
+          nodes { createdAt systemNoteMetadata { action descriptionVersion { description diff } } } } } } }' \
+      > description-history.json 2>/dev/null || true
+    jq --arg cut "$CUT" --arg apos "'" --slurpfile h description-history.json '
+      def ts: sub("\\.[0-9]+"; "") | fromdateiso8601;
+      def unescape: gsub("&quot;"; "\"") | gsub("&#39;"; $apos) | gsub("&lt;"; "<") | gsub("&gt;"; ">") | gsub("&amp;"; "&");
+      # o diff de uma edição vem em trechos: iguais, removidos e adicionados. O texto anterior é igual + removido.
+      def before_edit: [ match("<span class=\"(idiff[^\"]*)\">((?:.|\\n)*?)</span>"; "g")
+                         | select(.captures[0].string | test("addition") | not) | .captures[1].string ]
+                       | join("") | gsub("↵"; "") | unescape;
+      ($cut | ts) as $limit
+      | ([ $h[] | .data.project.mergeRequest.notes.nodes[]? | select(.systemNoteMetadata.action == "description")
+           | {at: (.createdAt | ts), v: .systemNoteMetadata.descriptionVersion} ] | sort_by(.at)) as $edits
+      | ($edits | map(select(.at <= $limit)) | last) as $prev
+      | ($edits | map(select(.at > $limit)) | first) as $next
+      | if $prev != null and $prev.v.description != null then .description = $prev.v.description
+        elif $prev == null and $next != null and $next.v.diff != null then .description = ($next.v.diff | before_edit)
+        else .description_from_today = true end
+    ' mr.json > mr.cut.json
+    mv mr.cut.json mr.json
+    rm -f description-history.json
+    if [ "$(jq -r '.description_from_today // false' mr.json)" = "true" ]; then
+      echo "aviso: a descrição foi editada depois da versão $VERSION e o GitLab não devolveu o texto anterior; a execução vê a descrição de hoje" >&2
+    fi
+  fi
+  # Uma versão antiga serve para comparar com a revisão real, então a execução não pode ver o que foi
+  # comentado depois dela: ficam só as notas criadas até a versão existir.
+  jq --arg cut "$CUT" '
+    def ts: sub("\\.[0-9]+"; "") | fromdateiso8601;
+    ($cut | ts) as $limit
+    | [ (. // [])[] | .notes |= map(select((.created_at | ts) <= $limit)) | select(.notes | length > 0) ]
+  ' discussions.json > discussions.cut.json && mv discussions.cut.json discussions.json
 else
   BASE_SHA="$(jq -r '.diff_refs.base_sha' mr.json)"
   HEAD_SHA="$(jq -r '.diff_refs.head_sha' mr.json)"
