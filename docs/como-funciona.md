@@ -46,6 +46,7 @@ personas/_template/       modelo para uma pessoa nova
 agents/                   ri-triage e ri-investigator (haiku), ri-advisor e ri-verifier (sonnet; opus sob demanda)
 skills/                   review-impersonate, review-persona-build
 src/review_impersonate/   pacote Python (pydantic): modelos, roteador, providers, sandbox, DuckDB, exportação
+  forges/                 plataformas de código: GitLab, GitHub e Gitea/Forgejo atrás de um contrato só
 providers/presets.yaml    comandos prontos dos agentes além do Claude Code (experimentais)
 tests/                    testes do orquestrador, com um agente falso
 bin/                      scripts de cola (bash) e `review-impersonate` (atalho `ri`), que roda o pacote com uv
@@ -86,13 +87,30 @@ O repositório só traz `personas/_template/` e `personas/padrao/`. A pasta de u
 pessoa real fica em `<dados>`, junto com o corpus: o perfil vem dos comentários
 dela e cita código interno.
 
+## Plataformas de código
+
+A MR pode vir do GitLab, do GitHub ou de um Gitea/Forgejo. O `ri-fetch-mr` entrega `mr.json`, `discussions.json` e `changes.json` sempre no mesmo formato, e o roteador, os scanners e os agentes não sabem de onde ela veio.
+
+| | GitLab | GitHub | Gitea/Forgejo |
+|---|---|---|---|
+| Referência | `…/-/merge_requests/18` | `…/pull/18` | `…/pulls/18` |
+| Só o número, dentro do repositório | sim | sim | sim, com o host mapeado se for servidor próprio |
+| Acesso | `glab` | `gh`, ou token em arquivo | token em arquivo |
+| Conversas de linha | threads da API | resposta ligada ao comentário de origem | comentários no mesmo arquivo e linha |
+| Thread resolvida | sim | só com credencial | sim |
+| Status da pipeline | sim | check runs e status do commit | status do commit |
+| `version:` e achados de segurança da pipeline | sim | não | não |
+| Coleta para persona | eventos da pessoa | busca de PRs comentados ou revisados | repositórios indicados em `scope:` |
+
+Aprovação e pedido de mudança entram como nota de sistema nas três, e a revisão não os trata como comentário.
+
 ## Scanners
 
 Os achados de scanner são o ponto de partida da revisão. Fontes, todas unificadas em `scan.json`:
 
 | Fonte | O que traz | Quando roda |
 |---|---|---|
-| Pipeline da MR no GitLab | SAST, detecção de segredos, dependências, container e DAST que o CI já rodou, comparados com a branch de destino | sempre que a MR tem pipeline |
+| Pipeline da MR no GitLab | SAST, detecção de segredos, dependências, container e DAST que o CI já rodou, comparados com a branch de destino | sempre que a MR tem pipeline. Só no GitLab |
 | Semgrep local | pacotes do registry por linguagem + `rules/semgrep/` deste repo | sempre |
 | Gitleaks | segredos nos arquivos que a MR toca (valor omitido no relatório) | sempre |
 | Trivy | vulnerabilidades de dependência | quando a MR mexe em manifesto e a pipeline não tem dependency scanning |

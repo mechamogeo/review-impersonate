@@ -130,10 +130,12 @@ def compute(user: str) -> CorpusStats:
     counts = sorted(per_mr.values())
 
     approvals: int | None = None
-    events_file = paths.corpus_dir(user) / "events.json"
-    if events_file.exists():
-        events = json.loads(events_file.read_text())
-        approvals = sum(1 for e in events if e.get("action_name") == "approved")
+    source_file = paths.corpus_dir(user) / "source.json"
+    events_file = paths.corpus_dir(user) / "events.json"  # corpus coletado antes de existir source.json
+    if source_file.exists():
+        approvals = json.loads(source_file.read_text()).get("approvals")
+    elif events_file.exists():
+        approvals = sum(1 for e in json.loads(events_file.read_text()) if e.get("action_name") == "approved")
 
     outcomes = Counter(_first_reply_outcome(r) for r in starters)
     extensions = Counter(r.file.rsplit(".", 1)[-1] if r.file else "(nota geral)" for r in starters)

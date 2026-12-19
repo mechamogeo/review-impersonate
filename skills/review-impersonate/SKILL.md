@@ -1,21 +1,21 @@
 ---
 name: review-impersonate
-description: Simula a revisão que uma pessoa do time faria numa MR do GitLab, usando o perfil de regras e de voz extraído dos comentários reais dela, mais SAST (Semgrep) e DAST opcional (ZAP). Use quando pedirem "/review-impersonate as:<usuario> mr:<url>", "revisa essa MR como o <fulano> revisaria", "o que o <fulano> apontaria aqui" ou uma revisão local de MR sem persona.
-argument-hint: "[as:<usuario>] mr:<url-da-mr> [sandbox:native|container] [target:<url-para-dast>] [version:<n>] [-- pedido adicional em texto livre]"
+description: Simula a revisão que uma pessoa do time faria numa MR do GitLab ou num pull request do GitHub ou do Gitea/Forgejo, usando o perfil de regras e de voz extraído dos comentários reais dela, mais SAST (Semgrep) e DAST opcional (ZAP). Use quando pedirem "/review-impersonate as:<usuario> mr:<url>", "revisa essa MR como o <fulano> revisaria", "o que o <fulano> apontaria aqui" ou uma revisão local de MR sem persona.
+argument-hint: "[as:<usuario>] mr:<url-ou-numero> [sandbox:native|container] [target:<url-para-dast>] [version:<n>] [-- pedido adicional em texto livre]"
 ---
 
 # review-impersonate
 
 Argumentos recebidos: `$ARGUMENTS`
 
-Formato: `[as:<usuario>] mr:<url> [sandbox:native|container] [provider:<nome>] [target:<url>] [version:<n>] [-- <pedido adicional>]`
+Formato: `[as:<usuario>] mr:<url|número> [sandbox:native|container] [provider:<nome>] [target:<url>] [version:<n>] [-- <pedido adicional>]`
 
 - `as` — nome de uma persona instalada (ex.: `nome.sobrenome`). Sem `as`, usa `padrao`: todas as regras com o mesmo peso e voz neutra.
-- `mr` — URL da merge request no GitLab. Obrigatório.
+- `mr` — URL da merge request (GitLab) ou do pull request (GitHub, Gitea/Forgejo). Dentro do repositório da MR basta o número: `mr:18`, `mr:!18` ou `mr:#18`, e a plataforma e o projeto saem do remoto do git. Obrigatório.
 - `sandbox` — roda a fase com modelo isolada (ver "Modo sandbox").
 - `provider` — agente de linha de comando que executa as etapas com modelo no modo sandbox. O padrão é `claude`. `"$RI_HOME/bin/ri" providers` lista os disponíveis.
 - `target` — URL de um ambiente local/dev/stg para o DAST passivo. Sem isso, vale o alvo do projeto em `targets.yaml`; sem nenhum dos dois, o DAST não roda e o relatório diz isso.
-- `version` — revisar a N-ésima versão da MR (1 = como foi aberta). Serve para comparar com a revisão real.
+- `version` — revisar a N-ésima versão da MR (1 = como foi aberta). Serve para comparar com a revisão real. Só no GitLab, que guarda as versões.
 - `-- <texto>` — tudo depois de `--` (ou de `pedido:`) é um pedido adicional para esta revisão: contexto da MR, o que olhar com mais cuidado, o que ignorar. Exemplos: `-- foca no retry e no 503, o resto já foi revisado`, `-- olha também os segredos que já existiam no application.yml`. Grave o texto, sem alterar, em `$RUN/request.md` logo depois do `ri-fetch-mr`. Os agentes leem esse arquivo. Sem pedido, não crie o arquivo.
 
 Se faltar `mr`, pare e mostre o formato. Se a persona não existir, mostre as
@@ -25,7 +25,7 @@ não vêm com o código: ficam na pasta de dados de quem usa.
 
 ## Regras que valem para a execução inteira
 
-1. **Nada é publicado no GitLab.** Nenhum comentário, aprovação ou reação. A saída é `review.md` na pasta da execução (`$RUN`). Se o usuário pedir para postar, explique que a ferramenta não comenta em nome de outra pessoa; ele pode copiar o que quiser e postar com as próprias palavras.
+1. **Nada é publicado na plataforma de código (GitLab, GitHub ou Gitea).** Nenhum comentário, aprovação ou reação. A saída é `review.md` na pasta da execução (`$RUN`). Se o usuário pedir para postar, explique que a ferramenta não comenta em nome de outra pessoa; ele pode copiar o que quiser e postar com as próprias palavras.
 2. **Só afirma o que foi lido.** O que depende de produção, de outro time ou de runtime sai como pergunta.
 3. **Aprovar sem comentários é um resultado válido.** Não completar o teto de comentários é o esperado na maioria das MRs.
 4. **O texto final passa pela humanização**, com ou sem persona (passo 5).
@@ -59,6 +59,15 @@ RUN="$("$RI_HOME/bin/ri-fetch-mr" "<mr>" [--version <n>])"
 PERSONA_DIR="$("$RI_HOME/bin/ri" paths --persona "<as>")"   # pasta com persona.yaml e voice.md
 ```
 
+Passe `<mr>` como chegou, URL ou número, e rode o `ri-fetch-mr` da pasta em que a sessão está: um
+número sozinho é resolvido pelo repositório git dela. Coloque `!18` e `#18` entre aspas no shell.
+
+- Se o comando disser que não sabe que plataforma roda no host, pergunte ao usuário e rode
+  `"$RI_HOME/bin/ri" forge add <host> <gitlab|github|gitea>` antes de repetir.
+- Se disser que o repositório tem remotos para projetos diferentes, peça a URL da MR.
+- Fora do GitLab, `ri-pipeline-scans` não traz achados (os scanners locais cobrem o diff) e `version:`
+  não existe: diga isso ao usuário em vez de tentar outro caminho.
+
 **Os scanners são o ponto de partida da revisão, com foco no diff.** `scan.json`
 separa o que a MR escreveu ou introduziu (`findings`: linha nova, novo na MR,
 runtime) do que já existia (`touched_preexisting`, em arquivo tocado, e
@@ -89,7 +98,7 @@ sem rede, lendo só o checkout, os vizinhos e as regras, gravando só em `$RUN`)
 ```
 
 - `native`: usa o login atual; o limite é o modo restrito do Claude Code.
-- `container`: Docker, rede interna com proxy que só libera a Anthropic, sem credencial do GitLab. Precisa do token de `claude setup-token` em `~/.config/review-impersonate/oauth-token` ou em `CLAUDE_CODE_OAUTH_TOKEN`.
+- `container`: Docker, rede interna com proxy que só libera a Anthropic, sem credencial da plataforma de código. Precisa do token de `claude setup-token` em `~/.config/review-impersonate/oauth-token` ou em `CLAUDE_CODE_OAUTH_TOKEN`.
 
 Com `provider:` diferente de `claude`, o modo é sempre `native` e o isolamento é o que aquele
 agente oferece; o relatório do comando diz qual é. Se o comando recusar por causa de shell ou de provider não testado, não

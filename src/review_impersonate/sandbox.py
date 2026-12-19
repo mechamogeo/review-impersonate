@@ -14,7 +14,7 @@ Dois modos:
 - `native`: o `claude -p` roda no host, com o login atual. Leve. O limite é o
   modo restrito do próprio Claude Code, que é uma regra de permissão e não uma
   fronteira de sistema operacional.
-- `container`: o mesmo comando roda num container sem credencial do GitLab,
+- `container`: o mesmo comando roda num container sem credencial da plataforma de código,
   com os diretórios montados só para leitura e a rede saindo por um proxy que
   só libera os domínios da Anthropic. Usa a assinatura por
   CLAUDE_CODE_OAUTH_TOKEN (`claude setup-token`).

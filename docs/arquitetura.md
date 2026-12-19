@@ -68,6 +68,18 @@ direto, o proxy liberou `api.anthropic.com` e `platform.claude.com` e recusou `g
 `example.com`. A documentação do Claude Code diz que o sandbox de Bash nativo não é uma fronteira de
 segurança; por isso o modo `native` daqui não dá Bash nenhum, e o isolamento forte é o container.
 
+### Plataformas de código
+
+O formato que o roteador, os scanners e os agentes leem nasceu da API do GitLab. Para aceitar GitHub e Gitea/Forgejo, esse formato virou o contrato (`forges/base.py`, em pydantic) e cada plataforma é uma classe que traduz a própria API para ele. Nada depois da busca da MR mudou.
+
+- **Uma classe por plataforma, escolhida por um registro.** `refs.py` vai da referência (`…/pull/18`, `18`) ao tipo, host, projeto e número. GitHub e Gitea compartilham `pulls.py`, porque as duas APIs têm o mesmo molde de pull request.
+- **Duas cadeias de tentativas.** Do host para o tipo: o que você mapeou, os hosts públicos conhecidos, o nome do host. Para a credencial: a CLI autenticada, um arquivo de token, acesso anônimo.
+- **Só leitura.** As chamadas são GET, com os parâmetros na URL. A única exceção é a consulta GraphQL do GitHub que diz quais threads estão resolvidas.
+- **Token em arquivo, não em variável.** As etapas com modelo herdam o ambiente do processo.
+- **Ids de comentário não colidem.** O banco usa o id da nota como chave. No gitlab.com ele fica como é; fora dele, o host e o tipo de comentário entram na frente do número.
+- **Pasta da execução.** No GitLab continua `<projeto>-<número>`; nas outras leva o tipo no fim, porque o mesmo projeto pode existir em duas plataformas com a mesma numeração.
+- **O que ficou só no GitLab:** `version:`, o histórico da descrição e os achados de segurança da pipeline.
+
 ## Banco: DuckDB
 
 Um arquivo, `<dados>/data/ri.duckdb`, criado por `ri db` (`<dados>` é `$RI_DATA`, padrão `~/.local/share/review-impersonate`). Tabelas:
@@ -142,4 +154,4 @@ medir a simulação contra as revisões reais.
 
 - **Revisor automático no servidor** (serviço com webhook do GitLab, banco, fila e worker): resolve outro problema e pesaria a stack local. Regras de segurança de um serviço assim podem alimentar o catálogo depois.
 - **Pentest autônomo / DAST ativo**: é teste ativo contra um alvo, precisa de autorização e escopo definidos. Não cabe dentro de uma revisão de MR; aqui o DAST é só passivo.
-- **Publicar no GitLab**: a ferramenta escreve no estilo de outra pessoa. Postar isso numa MR, com a conta de quem for, confunde quem lê sobre quem disse o quê.
+- **Publicar na plataforma** (GitLab, GitHub, Gitea): a ferramenta escreve no estilo de outra pessoa. Postar isso numa MR, com a conta de quem for, confunde quem lê sobre quem disse o quê.

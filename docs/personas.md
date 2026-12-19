@@ -13,12 +13,16 @@ Uma persona é o perfil de revisão de uma pessoa: o que ela costuma apontar e c
 ## Criar com a skill
 
 ```
-/review-persona-build user:<usuario-do-gitlab>
+/review-persona-build user:<usuario>
+/review-persona-build user:<usuario> forge:github scope:org:<organizacao>
+/review-persona-build user:<usuario> forge:gitea host:codeberg.org scope:<dono>/<repo>
 ```
+
+Sem `forge:`, vale a plataforma do repositório em que você está ou a padrão (`ri forge default`).
 
 A skill faz, nesta ordem:
 
-1. Baixa os comentários que a pessoa fez em MRs que o seu `glab` enxerga.
+1. Baixa os comentários que a pessoa fez em MRs ou pull requests que a sua credencial enxerga. No GitLab vêm dos eventos dela; no GitHub, da busca; no Gitea/Forgejo, dos repositórios que você indicar em `scope:`.
 2. Calcula os números: quantas MRs comentou, quantos comentários por MR, como os autores responderam.
 3. Lê todas as threads abertas por ela em MRs de outras pessoas.
 4. Classifica cada ponto contra o catálogo de regras. Um ponto que aparece três vezes ou mais e não cabe em nenhuma regra vira uma regra nova.

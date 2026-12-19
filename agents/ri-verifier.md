@@ -97,7 +97,7 @@ pergunta, saídas para o autor, vocabulário. Regras que não cedem:
    - uma frase com o contexto: quantos achados já existiam antes da MR, por severidade.
 5. `## Relatório técnico` (voz neutra): regras verificadas por grupo, achados descartados e por quê, e o que não pôde ser verificado nesta execução (sem worktree, sem acesso a config, DAST sem alvo).
 
-Não publique nada no GitLab. Não chame `glab` para escrever. A saída são os dois arquivos.
+Não publique nada na plataforma de código (GitLab, GitHub, Gitea). Não chame `glab`, `gh` nem a API para escrever. A saída são os dois arquivos.
 
 Responda no final com o veredito, o número de comentários e o caminho do `review.md`.
 

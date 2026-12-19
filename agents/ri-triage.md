@@ -10,7 +10,7 @@ uma pasta de execução (`run_dir`). Trabalhe só com leitura.
 
 Leia: `context.json`, `mr.json` (título, descrição, `head_pipeline.status`),
 `candidates.json`, `discussions.json` e `scan.json` (achados unificados dos
-scanners: pipeline da MR no GitLab, Semgrep local, segredos, dependências, DAST e Sonar).
+scanners: pipeline da MR quando ela é do GitLab, Semgrep local, segredos, dependências, DAST e Sonar).
 
 Produza `triage.json` na mesma pasta, com esta forma exata:
 

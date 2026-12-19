@@ -1,57 +1,58 @@
 #!/usr/bin/env bash
 # ri-fetch-mr — prepara uma pasta de execução para revisar uma MR.
 #
-# uso: ri-fetch-mr <url-da-mr> [--version N]
+# uso: ri-fetch-mr <url-ou-numero> [--version N]
 #
-# Gera em <dados>/runs/<projeto>-<iid>/ (<dados> = $RI_DATA ou ~/.local/share/review-impersonate):
+# Aceita a URL da merge request (GitLab) ou do pull request (GitHub, Gitea/Forgejo). Dentro de um
+# repositório git basta o número (18, !18 ou #18): a plataforma e o projeto saem do remoto.
+#
+# Gera em <dados>/runs/<projeto>-<numero>/ (<dados> = $RI_DATA ou ~/.local/share/review-impersonate):
 #   mr.json            metadados
 #   changes.json       arquivos alterados + diff por arquivo
 #   diff.patch         diff unificado (base..head)
 #   discussions.json   threads existentes (para não repetir o que já foi dito)
 #   added_lines.json   {arquivo: [linhas adicionadas]}  (filtro do SAST)
 #   worktree/          checkout do head da MR (se houver clone local)
-#   context.json       caminhos úteis: worktree, repositórios irmãos, base/head
+#   context.json       caminhos úteis: worktree, repositórios irmãos, base/head, plataforma
+#
+# Os três primeiros saem no mesmo formato em qualquer plataforma (src/review_impersonate/forges).
 #
 # --version N revisa a N-ésima versão da MR (1 = primeira), usado no backtest
-# para olhar o código como estava ANTES do review real.
+# para olhar o código como estava ANTES do review real. Só o GitLab guarda as versões.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
-DATA="${RI_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/review-impersonate}"  # dados do usuário, fora do código
-URL="${1:?uso: ri-fetch-mr <url-da-mr> [--version N]}"
+REF="${1:?uso: ri-fetch-mr <url-ou-numero> [--version N]}"
 VERSION=""
 [ "${2:-}" = "--version" ] && VERSION="${3:?informe o número da versão}"
 
-# raízes onde procurar clones locais (separadas por ':')
+# Raízes onde procurar clones locais (separadas por ':'). A pasta atual é olhada antes delas.
 REPO_ROOTS="${RI_REPO_ROOTS:-$HOME/.workspace/gitlab}"
 
-if [[ "$URL" =~ ^https?://[^/]+/(.+)/-/merge_requests/([0-9]+) ]]; then
-  PROJECT="${BASH_REMATCH[1]}"; IID="${BASH_REMATCH[2]}"
-else
-  echo "URL de MR não reconhecida: $URL" >&2; exit 1
-fi
-ENC="$(jq -rn --arg p "$PROJECT" '$p|@uri')"
-SLUG="$(basename "$PROJECT")-$IID${VERSION:+-v$VERSION}"
-RUN="$DATA/runs/$SLUG"
-mkdir -p "$RUN"
+# Resolve a referência na pasta de onde o comando foi chamado (um número sozinho depende do repositório
+# que está nela), baixa a MR e procura o clone local.
+INFO="$("$ROOT/bin/ri" forge fetch "$REF" --cwd "$PWD" ${VERSION:+--version "$VERSION"})"
+field() { jq -r --arg k "$1" '.[$k]' <<<"$INFO"; }
+FORGE="$(field type)"; HOST="$(field host)"; PROJECT="$(field project)"; IID="$(field number)"; URL="$(field url)"
+RUN="$(field run)"; CLONE="$(field clone)"; REMOTE="$(field remote)"; HEAD_REF="$(field head_ref)"
 cd "$RUN"
 
-glab api "projects/$ENC/merge_requests/$IID" > mr.json
-glab api "projects/$ENC/merge_requests/$IID/discussions?per_page=100" --paginate | jq -s 'add' > discussions.json
-glab api "projects/$ENC/merge_requests/$IID/versions" > versions.json
-
 if [ -n "$VERSION" ]; then
+  # Só o GitLab chega aqui: `ri forge fetch` recusa --version nas outras plataformas.
+  ENC="$(jq -rn --arg p "$PROJECT" '$p|@uri')"
+  gl() { glab api --hostname "$HOST" "$@"; }
+  gl "projects/$ENC/merge_requests/$IID/versions" > versions.json
   # versions vem da mais nova para a mais antiga
   VJSON="$(jq --argjson n "$VERSION" 'reverse | .[$n-1]' versions.json)"
   [ "$VJSON" != "null" ] || { echo "versão $VERSION não existe (há $(jq length versions.json))" >&2; exit 1; }
   VID="$(jq -r .id <<<"$VJSON")"
   BASE_SHA="$(jq -r .base_commit_sha <<<"$VJSON")"
   HEAD_SHA="$(jq -r .head_commit_sha <<<"$VJSON")"
-  glab api "projects/$ENC/merge_requests/$IID/versions/$VID" | jq '{changes: .diffs}' > changes.json
+  gl "projects/$ENC/merge_requests/$IID/versions/$VID" | jq '{changes: .diffs}' > changes.json
   # Depois do merge o GitLab apaga os arquivos de diff das versões antigas (state "without_files") e
   # devolve a lista vazia. O diff sai então da comparação direta entre os commits da versão.
   if [ "$(jq '.changes | length' changes.json)" = "0" ]; then
-    glab api "projects/$ENC/repository/compare?from=$BASE_SHA&to=$HEAD_SHA" | jq '{changes: .diffs}' > changes.json
+    gl "projects/$ENC/repository/compare?from=$BASE_SHA&to=$HEAD_SHA" | jq '{changes: .diffs}' > changes.json
   fi
   [ "$(jq '.changes | length' changes.json)" != "0" ] || { echo "a versão $VERSION não tem diff disponível no GitLab" >&2; exit 1; }
   CUT="$(jq -r .created_at <<<"$VJSON")"
@@ -63,7 +64,7 @@ if [ -n "$VERSION" ]; then
     [ (. // [])[] | .notes[] | select(.system and (.body | startswith("changed the description")) and ((.created_at | ts) > ($cut | ts))) ] | length
   ' discussions.json)"
   if [ "$EDITED_AFTER" != "0" ]; then
-    glab api graphql --paginate -f p="$PROJECT" -f i="$IID" -f query='
+    gl graphql --paginate -f p="$PROJECT" -f i="$IID" -f query='
       query($p: ID!, $i: String!, $endCursor: String) { project(fullPath: $p) { mergeRequest(iid: $i) {
         notes(first: 100, after: $endCursor, filter: ONLY_ACTIVITY) { pageInfo { hasNextPage endCursor }
           nodes { createdAt systemNoteMetadata { action descriptionVersion { description diff } } } } } } }' \
@@ -100,7 +101,6 @@ if [ -n "$VERSION" ]; then
 else
   BASE_SHA="$(jq -r '.diff_refs.base_sha' mr.json)"
   HEAD_SHA="$(jq -r '.diff_refs.head_sha' mr.json)"
-  glab api "projects/$ENC/merge_requests/$IID/changes?access_raw_diffs=true" | jq '{changes: .changes}' > changes.json
 fi
 
 # diff unificado e linhas adicionadas por arquivo
@@ -127,23 +127,11 @@ for c in ch:
 json.dump(out, open("added_lines.json", "w"))
 PY
 
-# clone local: procura um repositório cujo remote aponte para o projeto
-CLONE=""
-IFS=':' read -ra ROOTS <<< "$REPO_ROOTS"
-for r in "${ROOTS[@]}"; do
-  [ -d "$r" ] || continue
-  while IFS= read -r gitdir; do
-    d="$(dirname "$gitdir")"
-    remote="$(git -C "$d" remote get-url origin 2>/dev/null || true)"
-    if [[ "$remote" == *"$PROJECT.git" || "$remote" == *"$PROJECT" ]]; then CLONE="$d"; break 2; fi
-  done < <(find "$r" -maxdepth 5 -name .git -type d -not -path '*/node_modules/*' -not -path '*/runs/*' 2>/dev/null)
-done
-
 WORKTREE=""
 if [ -n "$CLONE" ]; then
-  git -C "$CLONE" fetch -q origin "refs/merge-requests/$IID/head" 2>/dev/null || true
-  git -C "$CLONE" fetch -q origin "$HEAD_SHA" 2>/dev/null || true
-  git -C "$CLONE" fetch -q origin "$BASE_SHA" 2>/dev/null || true
+  git -C "$CLONE" fetch -q "$REMOTE" "$HEAD_REF" 2>/dev/null || true
+  git -C "$CLONE" fetch -q "$REMOTE" "$HEAD_SHA" 2>/dev/null || true
+  git -C "$CLONE" fetch -q "$REMOTE" "$BASE_SHA" 2>/dev/null || true
   if git -C "$CLONE" cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null; then
     if [ -d worktree ]; then git -C "$CLONE" worktree remove --force "$RUN/worktree" 2>/dev/null || rm -rf worktree; fi
     git -C "$CLONE" worktree add -q --detach "$RUN/worktree" "$HEAD_SHA"
@@ -152,17 +140,17 @@ if [ -n "$CLONE" ]; then
     echo "aviso: commit $HEAD_SHA não disponível no clone local" >&2
   fi
 else
-  echo "aviso: sem clone local de $PROJECT em $REPO_ROOTS — a revisão fica só com o diff" >&2
+  echo "aviso: sem clone local de $HOST/$PROJECT na pasta atual nem em $REPO_ROOTS — a revisão fica só com o diff" >&2
 fi
 
 SIBLINGS="[]"
 if [ -n "$CLONE" ]; then SIBLINGS="$(find "$(dirname "$CLONE")" -maxdepth 1 -mindepth 1 -type d -not -name "$(basename "$CLONE")" | sort | jq -R . | jq -s .)"; fi
 
-jq -n --arg project "$PROJECT" --arg iid "$IID" --arg url "$URL" --arg run "$RUN" \
+jq -n --arg project "$PROJECT" --arg iid "$IID" --arg url "$URL" --arg run "$RUN" --arg forge "$FORGE" --arg host "$HOST" \
       --arg clone "$CLONE" --arg worktree "$WORKTREE" --arg base "$BASE_SHA" --arg head "$HEAD_SHA" \
       --arg version "$VERSION" --argjson siblings "$SIBLINGS" \
       --slurpfile mr mr.json --slurpfile ch changes.json '
-  { project: $project, iid: ($iid|tonumber), url: $url, run_dir: $run,
+  { forge: $forge, host: $host, project: $project, iid: ($iid|tonumber), url: $url, run_dir: $run,
     clone: $clone, worktree: $worktree, sibling_repos: $siblings,
     base_sha: $base, head_sha: $head, version: $version,
     title: $mr[0].title, author: $mr[0].author.username,

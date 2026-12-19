@@ -78,6 +78,11 @@ def _scope(file: str | None, line: int | None, added: dict[str, list[int]]) -> S
 
 
 def _pipeline(run: Path, added: dict[str, list[int]], sources: dict[str, str]) -> list[ScanFinding]:
+    context = _load(run / "context.json")
+    forge = context.get("forge", "gitlab") if isinstance(context, dict) else "gitlab"
+    if forge != "gitlab":
+        sources["pipeline"] = f"não disponível em {forge}: só o GitLab entrega os achados de segurança da pipeline"
+        return []
     head = _load(run / "pipeline.head.json")
     base = _load(run / "pipeline.base.json")
     if not isinstance(head, list):

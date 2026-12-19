@@ -18,18 +18,19 @@ Os exemplos abaixo usam a forma curta.
 ### `/review-impersonate`
 
 ```
-/review-impersonate [as:<usuario>] mr:<url> [sandbox:native|container] [provider:<nome>] [target:<url>] [version:<n>] [-- <pedido>]
+/review-impersonate [as:<usuario>] mr:<url|número> [sandbox:native|container] [provider:<nome>] [target:<url>] [version:<n>] [-- <pedido>]
 ```
 
 | Argumento | O que faz |
 |---|---|
-| `mr:<url>` | URL da merge request no GitLab. Obrigatório. |
+| `mr:<url>` | URL da merge request (GitLab) ou do pull request (GitHub, Gitea/Forgejo). Obrigatório. |
+| `mr:<número>` | Só o número (`mr:18`, `mr:!18` ou `mr:#18`), de dentro do repositório. A plataforma e o projeto saem do remoto do git. |
 | `as:<usuario>` | Persona a simular. Sem ele, usa `padrao`: todas as regras com o mesmo peso e voz neutra. |
 | `sandbox:native` | Roda a fase com modelo isolada, sem Bash e sem rede, com o seu login atual. |
-| `sandbox:container` | O mesmo dentro de um container, sem credencial do GitLab. Veja [instalação](instalacao.md#modo-container). |
+| `sandbox:container` | O mesmo dentro de um container, sem credencial da plataforma de código. Veja [instalação](instalacao.md#modo-container). |
 | `provider:<nome>` | No modo sandbox, troca o agente que executa as etapas com modelo. O padrão é `claude` |
 | `target:<url>` | Liga o DAST passivo contra um ambiente local, de dev ou de stg. |
-| `version:<n>` | Revisa a N-ésima versão da MR (1 = como foi aberta), sem os comentários feitos depois dela e com a descrição que a MR tinha na época, quando o GitLab guarda esse histórico. Serve para comparar com a revisão real. |
+| `version:<n>` | Revisa a N-ésima versão da MR (1 = como foi aberta), sem os comentários feitos depois dela e com a descrição que a MR tinha na época, quando o GitLab guarda esse histórico. Serve para comparar com a revisão real. Só existe no GitLab. |
 | `-- <pedido>` | Texto livre para esta revisão: o que olhar com mais cuidado, o que ignorar, contexto. |
 
 Exemplos:
@@ -38,6 +39,8 @@ Exemplos:
 /review-impersonate mr:https://gitlab.com/grupo/projeto/-/merge_requests/42
 /review-impersonate as:nome.sobrenome mr:https://gitlab.com/grupo/projeto/-/merge_requests/42 sandbox:container
 /review-impersonate as:nome.sobrenome mr:https://gitlab.com/grupo/projeto/-/merge_requests/42 -- foca no retry e no tratamento de erro
+/review-impersonate mr:https://github.com/dono/repo/pull/42
+/review-impersonate mr:42
 ```
 
 A resposta traz o veredito simulado, cada comentário com `arquivo:linha`, o resumo dos scanners e o caminho do `review.md`.
@@ -45,10 +48,10 @@ A resposta traz o veredito simulado, cada comentário com `arquivo:linha`, o res
 ### `/review-persona-build`
 
 ```
-/review-persona-build user:<usuario> [refresh]
+/review-persona-build user:<usuario> [forge:gitlab|github|gitea] [host:<host>] [scope:<filtro>] [refresh]
 ```
 
-Coleta os comentários da pessoa no GitLab, classifica contra o catálogo e escreve o perfil. O passo a passo está em [personas](personas.md).
+Coleta os comentários da pessoa na plataforma, classifica contra o catálogo e escreve o perfil. Sem `forge:`, vale a plataforma do repositório atual ou a padrão. O passo a passo está em [personas](personas.md).
 
 ## Terminal
 
@@ -99,10 +102,19 @@ ri sandbox run "$RUN" padrao --mode container --humanize
 | Comando | O que faz |
 |---|---|
 | `ri check` | Valida o catálogo e lista as personas instaladas |
-| `ri-collect <usuario> [--refresh]` | Baixa os comentários que a pessoa fez em MRs |
+| `ri-collect <usuario> [--forge <tipo>] [--host <host>] [--scope <filtro>] [--name <pasta>] [--refresh]` | Baixa os comentários que a pessoa fez em MRs ou pull requests |
 | `ri stats <usuario> [--json]` | Números do que foi coletado |
 | `ri export <usuario> [--mode share\|internal] [--out <pasta>]` | Gera o pacote da persona |
 | `ri import <pacote> [--force]` | Instala a persona de um pacote |
+
+### Plataformas de código
+
+| Comando | O que faz |
+|---|---|
+| `ri forge list` | Hosts conhecidos, o tipo de cada um e de onde sai a credencial |
+| `ri forge add <host> <gitlab\|github\|gitea> [--api <url>]` | Mapeia um servidor próprio, para `mr:<número>` funcionar nos repositórios dele |
+| `ri forge default [<tipo>]` | Mostra ou define a plataforma usada quando nada no comando ou na pasta diz qual é |
+| `ri forge resolve <url\|número>` | Mostra como uma referência é entendida: tipo, host, projeto e número |
 
 ### Utilidades
 
@@ -119,7 +131,7 @@ ri sandbox run "$RUN" padrao --mode container --humanize
 | Variável | Padrão | Para quê |
 |---|---|---|
 | `RI_DATA` | `~/.local/share/review-impersonate` | Pasta dos seus dados: personas, execuções, comentários coletados, banco |
-| `RI_REPO_ROOTS` | `~/.workspace/gitlab` | Onde procurar os clones locais, separados por `:` |
+| `RI_REPO_ROOTS` | `~/.workspace/gitlab` | Onde procurar os clones locais, separados por `:`. O repositório da pasta atual é olhado antes |
 | `RI_LOCAL_EXTRA` | `auto` | `always` ou `never` para o Trivy local |
 | `RI_DAST_ALLOW_PROD` | `0` | `1` libera o DAST contra host que não pareça local, dev ou stg |
 | `RI_PROVIDER` | `claude` | Agente padrão do `ri sandbox run` |

@@ -24,7 +24,7 @@ Uma regra do catálogo descreve o ponto em termos genéricos. Os exemplos com MR
 
 ## Ambiente
 
-Precisa de `uv`, `git`, `jq`, `docker` e `glab`.
+Precisa de `uv`, `git`, `jq`, `docker` e da CLI da plataforma que for testar (`glab` ou `gh`).
 
 ```bash
 git clone https://github.com/mechamogeo/review-impersonate.git
@@ -91,6 +91,7 @@ Os comandos dos agentes além do Claude Code ficam em `providers/presets.yaml`. 
 - O `bin/ri` e o `install.sh` chamam o `uv` ignorando índices de pacotes do ambiente (`--no-config`, `--default-index` do PyPI e as variáveis `UV_*`/`PIP_*` de índice removidas). Não tire isso: é o que impede a instalação de depender de um registro privado.
 - Os scripts em `bin/` são bash com `set -euo pipefail`. `bin/review-impersonate` e `bin/ri` são o mesmo comando; o nome longo existe porque o Ruby também tem um `ri`.
 - Código lê de `root()` e dados do usuário de `data_root()` (`src/review_impersonate/paths.py`). Nada do usuário é gravado na pasta do código.
+- Plataforma de código nova é uma classe em `src/review_impersonate/forges/`, registrada em `refs.py`. Ela só traduz a API para o contrato de `base.py`; os testes usam respostas inventadas, sem rede e sem nome de gente de verdade.
 - Comentários e mensagens em português.
 - O repositório tem dois manifestos: `plugin.json` na raiz, no formato portátil do [Agent Plugins](https://agent-plugins.org/), e `.claude-plugin/plugin.json`, que o Claude Code lê. Nome, versão, descrição e licença precisam ser iguais nos dois.
 

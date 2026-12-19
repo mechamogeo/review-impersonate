@@ -7,12 +7,12 @@
 | Ferramenta | Para quê |
 |---|---|
 | [Claude Code](https://claude.com/product/claude-code) | Roda as skills e os agentes |
-| `glab`, autenticado | Lê a MR, as threads e os achados da pipeline no GitLab |
+| `glab` ou `gh`, autenticado | Lê a MR ou o pull request e as threads. `glab` no GitLab, `gh` no GitHub. Veja [plataformas](#plataformas-de-código) |
 | `git` e `jq` | Checkout do código da MR e tratamento das respostas da API |
 | `docker` | Scanners (Semgrep, Gitleaks, Trivy, ZAP) e o modo container |
 | [`uv`](https://docs.astral.sh/uv/) | Roda a parte em Python; ele baixa o Python e as dependências sozinho |
 
-O `glab` precisa enxergar os projetos que você vai revisar. Para o DAST com alvos salvos em arquivo, o `python3` do sistema precisa do PyYAML.
+A CLI precisa enxergar os projetos que você vai revisar. Para o DAST com alvos salvos em arquivo, o `python3` do sistema precisa do PyYAML.
 
 ## Como plugin do Claude Code
 
@@ -131,9 +131,39 @@ Não apague o `uv.lock` para contornar um erro de instalação: sem ele o `uv` r
 /review-impersonate mr:https://gitlab.com/<grupo>/<projeto>/-/merge_requests/<iid>
 ```
 
-Sem `as:`, a revisão usa o perfil neutro, que já vem instalado. Para simular uma pessoa, [crie ou importe uma persona](personas.md).
+De dentro do repositório, `mr:<número>` basta. Sem `as:`, a revisão usa o perfil neutro, que já vem instalado. Para simular uma pessoa, [crie ou importe uma persona](personas.md).
 
-A ferramenta procura um clone local do projeto em `~/.workspace/gitlab`. Mude com `RI_REPO_ROOTS=dir1:dir2`. Sem clone, a revisão roda só sobre o diff e perde o que depende de achar chamadores em outros arquivos.
+A ferramenta procura um clone local do projeto na pasta atual e depois em `~/.workspace/gitlab`. Mude as raízes com `RI_REPO_ROOTS=dir1:dir2`. Sem clone, a revisão roda só sobre o diff e perde o que depende de achar chamadores em outros arquivos.
+
+## Plataformas de código
+
+A revisão e a coleta de comentários funcionam em GitLab, GitHub e Gitea/Forgejo. A ferramenta só lê.
+
+| Plataforma | Como autentica | Sem credencial |
+|---|---|---|
+| GitLab | `glab` autenticado no host | lê projeto público |
+| GitHub | `gh` autenticado | lê repositório público, com limite baixo de chamadas e sem saber quais threads estão resolvidas |
+| Gitea/Forgejo | token num arquivo, veja abaixo | lê repositório público |
+
+Onde não há CLI autenticada, o token pode ficar num arquivo com o nome do host, legível só por você:
+
+```bash
+mkdir -p ~/.config/review-impersonate/tokens
+( umask 077; read -rs 'T?cole o token e dê Enter: ' && printf '%s\n' "$T" > ~/.config/review-impersonate/tokens/codeberg.org )
+```
+
+Um token só de leitura basta. Ele não vai em variável de ambiente, porque as etapas com modelo herdam o ambiente.
+
+`gitlab.com`, `github.com`, `codeberg.org` e `gitea.com` já são conhecidos. Uma URL completa funciona em qualquer servidor, porque o caminho diz a plataforma. Para usar só o número (`mr:18`) num servidor próprio, mapeie o host uma vez:
+
+```bash
+ri forge add git.suaempresa.com gitea
+ri forge list
+```
+
+A plataforma padrão vale quando nada no comando ou na pasta diz qual é, como na coleta de uma persona fora de um repositório. Ela é detectada no primeiro uso se só uma das CLIs estiver instalada. Para definir: `ri forge default github`, ou `./install.sh --forge github` na instalação por clone.
+
+Fora do GitLab ainda não há `version:` nem leitura dos achados de segurança da pipeline; os scanners locais cobrem o diff.
 
 ## Onde ficam os seus dados
 
@@ -157,7 +187,7 @@ Para o DAST rodar sempre num projeto, copie `targets.example.yaml` para `<dados>
 
 ## Modo container
 
-No modo `sandbox:container`, a fase com modelo roda num container sem credencial do GitLab, com o sistema de arquivos só para leitura e saída de rede apenas para a Anthropic. Ele usa a sua assinatura do Claude por um token próprio:
+No modo `sandbox:container`, a fase com modelo roda num container sem credencial da plataforma de código, com o sistema de arquivos só para leitura e saída de rede apenas para a Anthropic. Ele usa a sua assinatura do Claude por um token próprio:
 
 ```bash
 claude setup-token

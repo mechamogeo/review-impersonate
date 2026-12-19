@@ -1,6 +1,7 @@
 """CLI `ri`: as etapas do review-impersonate que não usam modelo."""
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -8,7 +9,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from . import db, export, paths, providers, sandbox, scan, stats
+from . import db, export, forges, paths, providers, sandbox, scan, stats
 from .catalog import check_persona_against_catalog, list_personas, load_catalog, load_persona
 from .models import Advice, FindingsFile, Review
 from .route import write_candidates
@@ -183,6 +184,47 @@ def _cmd_import(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_forge(args: argparse.Namespace) -> int:
+    """Plataformas de código: de onde vêm as MRs e os comentários."""
+    cwd = Path(args.cwd).resolve() if args.cwd else Path.cwd()
+    config = forges.Config.load()
+    if args.action == "list":
+        hosts = {host: forge.type for forge in forges.FORGES.values() for host in forge.known_hosts}
+        hosts |= {host: entry.type for host, entry in config.hosts.items()}
+        print(f"padrão: {config.default or '(não definido; detectado no primeiro uso)'}")
+        for host, kind in sorted(hosts.items()):
+            origin = "mapeado por você" if host in config.hosts else "já conhecido"
+            print(f"  {host:<28} {kind:<8} {origin:<18} acesso: {forges.access(forges.FORGES[kind], host)}")
+        return 0
+    if args.action == "default":
+        if args.arg:
+            config.default = forges.forge_type(args.arg[0]).type
+            config.save()
+        print(config.default or forges.default_forge(config).type)
+        return 0
+    if args.action == "add":
+        if len(args.arg) != 2:
+            raise ValueError(f"uso: ri forge add <host> <{'|'.join(forges.FORGES)}> [--api <url>]")
+        config.hosts[args.arg[0]] = forges.HostEntry(type=forges.forge_type(args.arg[1]).type, api=args.api)
+        config.save()
+        print(f"{args.arg[0]} -> {args.arg[1]} (gravado em {config.file()})")
+        return 0
+    if not args.arg:
+        raise ValueError(f"uso: ri forge {args.action} <{'usuario' if args.action == 'collect' else 'url-ou-numero'}>")
+    if args.action == "resolve":
+        ref = forges.resolve(args.arg[0], cwd)
+        print(json.dumps({**ref.model_dump(), "url": ref.url, "slug": ref.slug}))
+    elif args.action == "fetch":
+        print(json.dumps(forges.fetch(args.arg[0], cwd, args.version or "")))
+    elif args.action == "collect":
+        out = forges.collect(
+            args.arg[0], forge=args.forge, host=args.host, scope=args.scope,
+            name=args.name, refresh=args.refresh, cwd=cwd,
+        )  # fmt: skip
+        print(stats.render(stats.compute(out.name)))
+    return 0
+
+
 def _cmd_sandbox(args: argparse.Namespace) -> int:
     if args.action == "stop":
         sandbox.stop_container_runtime()
@@ -254,6 +296,19 @@ def main() -> None:
     p.add_argument("--out", help="pasta de destino (padrão: <dados>/dist)")
     p.add_argument("--mode", choices=["share", "internal"], default="share")
     p.set_defaults(func=_cmd_export)
+
+    p = sub.add_parser("forge", help="plataformas de código (GitLab, GitHub, Gitea): de onde vêm as MRs")
+    p.add_argument("action", choices=["list", "default", "add", "resolve", "fetch", "collect"])
+    p.add_argument("arg", nargs="*")
+    p.add_argument("--cwd", help="pasta de onde o comando foi chamado (para `mr:18` achar o repositório)")
+    p.add_argument("--version", help="fetch: versão da MR (só GitLab)")
+    p.add_argument("--forge", choices=sorted(forges.FORGES), help="collect: plataforma da pessoa")
+    p.add_argument("--host", help="collect: host da plataforma, se não for o público")
+    p.add_argument("--scope", action="append", help="collect: onde procurar (GitHub: org:<nome>; Gitea: <dono>/<repo>)")
+    p.add_argument("--name", help="collect: nome da pasta do corpus (padrão: o usuário)")
+    p.add_argument("--refresh", action="store_true", help="collect: baixa tudo de novo")
+    p.add_argument("--api", help="add: URL da API, se não for a padrão do tipo")
+    p.set_defaults(func=_cmd_forge)
 
     p = sub.add_parser("providers", help="lista os agentes que podem executar as etapas com modelo")
     p.set_defaults(func=lambda _: print(providers.render_list()) or 0)
