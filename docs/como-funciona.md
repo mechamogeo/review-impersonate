@@ -112,7 +112,7 @@ agentes que leem isso rodam na sua sessão. No modo sandbox, o que precisa de cr
 scanners) roda antes, no host, e a fase com modelo roda isolada:
 
 - cada etapa é um `claude -p --restricted` com apenas `Read`, `Grep`, `Glob` e `Write`: sem Bash, sem WebFetch, sem subagentes, sem MCP, sem hooks nem settings do usuário;
-- leitura só do checkout da MR, dos repositórios vizinhos e das regras/persona; escrita só na pasta da execução; `.env`, chaves e credenciais negados mesmo dentro desses diretórios;
+- leitura só do checkout da MR, dos repositórios vizinhos e das regras; da persona, só uma cópia de `persona.yaml` e `voice.md` (`examples.yaml`, `analysis.md` e as outras personas ficam fora do alcance); escrita só na pasta da execução; `.env`, chaves e credenciais negados mesmo dentro desses diretórios;
 - quem decide a ordem e o modelo de cada etapa é um script, não um LLM.
 
 Isso descreve o provider padrão, `claude`. Com `--provider`, outro agente de linha de comando executa as etapas e o isolamento passa a ser o que ele oferece. Veja [outros agentes](instalacao.md#outros-agentes).

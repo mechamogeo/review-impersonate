@@ -40,7 +40,7 @@ sabendo. Não bloqueie por isso. O corpus e o perfil ficam em `$DADOS`, fora do 
 7. **Escrever `personas/<usuario>/analysis.md`**: base, o que os dados mostram, o que é inferência, limites. Separe fato observável de leitura sua.
 8. **Validar e carregar.** `"$RI_HOME/bin/ri" check`, depois `"$RI_HOME/bin/ri" db load-rules` e `"$RI_HOME/bin/ri" db load-corpus <usuario>`.
 9. **Exportar (se pedirem para compartilhar).** `"$RI_HOME/bin/ri" export <usuario>` gera `$DADOS/dist/<usuario>.ripack/`. O modo padrão (`share`) tira os exemplos internos; o guia de voz ainda cita trechos reais, então peça ao usuário para revisar antes de mandar para fora da empresa.
-10. **Conferir.** Rode `/review-impersonate as:<usuario> mr:<url> version:1` em duas MRs que a pessoa revisou e compare com os comentários reais: quantos pontos dela a simulação achou, e quantos comentários a simulação fez que ela não fez. Registre o resultado no fim de `analysis.md`. Como o perfil foi derivado dessas mesmas MRs, isso mede coerência, não previsão.
+10. **Conferir.** Rode `/review-impersonate as:<usuario> mr:<url> version:1 sandbox:native` em duas MRs que a pessoa revisou e compare com os comentários reais: quantos pontos dela a simulação achou, e quantos comentários a simulação fez que ela não fez. O `sandbox:` é necessário aqui: fora dele os agentes leem a pasta inteira da persona e o corpus, onde estão os pontos dessas MRs. Registre o resultado no fim de `analysis.md`. Como o perfil foi derivado dessas mesmas MRs, isso mede coerência, não previsão.
 
 ## O que não fazer
 

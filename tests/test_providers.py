@@ -167,3 +167,57 @@ def test_instalacao_ignora_registros_privados_do_ambiente():
         assert "-u UV_EXTRA_INDEX_URL" in text and "-u PIP_EXTRA_INDEX_URL" in text, script
         assert "--no-config" in text and "--default-index https://pypi.org/simple" in text, script
         assert "--locked" in text, script
+
+
+@pytest.fixture
+def pessoa(data_dir) -> str:
+    """Persona de usuário com os quatro arquivos; só dois deles são entrada da revisão."""
+    folder = data_dir / "personas" / "pessoa"
+    folder.mkdir(parents=True)
+    builtin = sandbox.paths.builtin_personas_dir() / "padrao"
+    profile = yaml.safe_load((builtin / "persona.yaml").read_text())
+    (folder / "persona.yaml").write_text(yaml.safe_dump({**profile, "persona": "pessoa"}, allow_unicode=True))
+    (folder / "voice.md").write_text("# Voz: pessoa\n")
+    (folder / "examples.yaml").write_text('RI-BEH-001:\n  - {mr: "projeto!1", ponto: "gabarito"}\n')
+    (folder / "analysis.md").write_text("# Análise\n\ngabarito\n")
+    return "pessoa"
+
+
+def personas_folders() -> list[str]:
+    return [str(sandbox.paths.personas_dir()), str(sandbox.paths.builtin_personas_dir())]
+
+
+def test_etapas_recebem_so_dois_arquivos_da_persona(run_dir, data_dir, pessoa):
+    write_provider(data_dir)
+    write_candidates(run_dir, pessoa)
+    report = sandbox.run(run_dir, pessoa, provider="falso", humanize=True)
+    assert all(step.ok for step in report.steps), [(s.label, s.note) for s in report.steps]
+
+    copied = run_dir / "brief" / "persona"
+    assert sorted(p.name for p in copied.iterdir()) == ["persona.yaml", "voice.md"]
+    assert (copied / "voice.md").read_text() == "# Voz: pessoa\n"
+
+    calls = [json.loads(line) for line in (run_dir / "stub.calls.jsonl").read_text().splitlines()]
+    for call in calls:
+        for folder in personas_folders():
+            assert not any(folder in arg for arg in call["argv"]), (call["step"], folder)
+    by_step = {call["step"]: call["argv"][-1] for call in calls}
+    for step in ("fecho", "humanizacao"):
+        assert str(copied / "voice.md") in by_step[step], step
+
+
+def test_persona_do_codigo_e_troca_de_persona_na_mesma_pasta(run_dir, data_dir, pessoa):
+    copied = sandbox.copy_persona(run_dir, pessoa)
+    (copied / "sobra.txt").write_text("de uma execução anterior")
+    copied = sandbox.copy_persona(run_dir, "padrao")
+    assert sorted(p.name for p in copied.iterdir()) == ["persona.yaml", "voice.md"]
+    assert "persona: padrao" in (copied / "persona.yaml").read_text()
+
+
+def test_comando_do_claude_e_do_container_nao_montam_personas(run_dir, data_dir, pessoa, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "token-de-teste")
+    ctx = sandbox.load_context(run_dir)
+    inner = sandbox.claude_args(ctx, "haiku", None, "prompt")
+    outer, _ = sandbox.docker_args(ctx, inner)
+    for folder in personas_folders():
+        assert not any(folder in arg for arg in inner + outer), folder

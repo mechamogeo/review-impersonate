@@ -4,7 +4,8 @@ O que tem credencial (clone, fetch, Semgrep) já rodou no host. Aqui cada etapa
 com modelo é um `claude -p` separado, que:
 
 - não tem Bash, WebFetch nem subagentes (`--restricted` + `--tools Read,Grep,Glob,Write`);
-- só enxerga o checkout da MR, os repositórios vizinhos e as regras/persona (leitura);
+- só enxerga o checkout da MR, os repositórios vizinhos e as regras (leitura). Da persona recebe uma cópia
+  de `persona.yaml` e `voice.md` em `brief/persona/`; a pasta de personas fica fora do alcance;
 - só grava dentro da pasta da execução;
 - não carrega settings, hooks, plugins nem servidores MCP do usuário.
 
@@ -27,6 +28,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -123,10 +125,9 @@ class Context(BaseModel):
     provider: Provider = CLAUDE
 
     def readable(self) -> list[Path]:
-        dirs = [
-            self.home / "agents", self.home / "rules", self.home / "personas",
-            paths.personas_dir(), paths.extra_catalog_dir(), *self.siblings,
-        ]  # fmt: skip
+        # As pastas de personas ficam de fora: `examples.yaml`, `analysis.md` e o perfil de outras pessoas
+        # não são entrada da revisão. O que a etapa final usa chega por `copy_persona`.
+        dirs = [self.home / "agents", self.home / "rules", paths.extra_catalog_dir(), *self.siblings]
         if self.worktree:
             dirs.insert(0, self.worktree)
         return [d for d in dirs if d.exists()]
@@ -198,6 +199,22 @@ def prepare_brief(run_dir: Path) -> Candidates:
     summary = candidates.model_dump(include={"persona", "mr", "max_comments", "groups", "plan", "file_list"})
     (brief / "plan.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2))
     return candidates
+
+
+PERSONA_FILES = ("persona.yaml", "voice.md")
+
+
+def copy_persona(run_dir: Path, persona: str) -> Path:
+    """Copia para `brief/persona/` os dois arquivos da persona que a etapa final lê, e só eles."""
+    source = paths.persona_dir(persona)
+    target = run_dir / "brief" / "persona"
+    if target.exists():
+        shutil.rmtree(target)  # execução anterior na mesma pasta, talvez com outra persona
+    target.mkdir(parents=True)
+    for name in PERSONA_FILES:
+        if (source / name).is_file():
+            shutil.copyfile(source / name, target / name)
+    return target
 
 
 def agent_instructions(name: str, provider: Provider = CLAUDE) -> str:
@@ -468,6 +485,7 @@ def run(
     ctx = load_context(run_dir).model_copy(update={"provider": chosen})
     report = SandboxReport(mode=mode, persona=persona, provider=chosen.name, isolation=chosen.isolation)
     candidates = prepare_brief(run_dir)
+    persona_dir = copy_persona(run_dir, persona)
     if mode == "container":
         ensure_container_runtime()
     home = ctx.home
@@ -557,7 +575,6 @@ def run(
     report.final_model = final_model
 
     # 5. verificação e redação (Sonnet; Opus só com complexidade alta)
-    persona_dir = paths.persona_dir(persona)
     _with_retry(
         ctx, mode, report, "fecho", final_model, final_effort,
         agent_instructions("ri-verifier", chosen)
