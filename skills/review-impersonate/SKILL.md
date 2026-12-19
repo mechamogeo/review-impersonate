@@ -1,17 +1,17 @@
 ---
 name: review-impersonate
 description: Simula a revisão que uma pessoa do time faria numa MR do GitLab ou num pull request do GitHub ou do Gitea/Forgejo, usando o perfil de regras e de voz extraído dos comentários reais dela, mais SAST (Semgrep) e DAST opcional (ZAP). Use quando pedirem "/review-impersonate as:<usuario> mr:<url>", "revisa essa MR como o <fulano> revisaria", "o que o <fulano> apontaria aqui" ou uma revisão local de MR sem persona.
-argument-hint: "[as:<usuario>] mr:<url-ou-numero> [sandbox:native|container] [target:<url-para-dast>] [version:<n>] [-- pedido adicional em texto livre]"
+argument-hint: "[as:<usuario>] mr:<url-ou-numero> [mr:<outra>...] [sandbox:native|container] [target:<url-para-dast>] [version:<n>] [-- pedido adicional em texto livre]"
 ---
 
 # review-impersonate
 
 Argumentos recebidos: `$ARGUMENTS`
 
-Formato: `[as:<usuario>] mr:<url|número> [sandbox:native|container] [provider:<nome>] [target:<url>] [version:<n>] [-- <pedido adicional>]`
+Formato: `[as:<usuario>] mr:<url|número> [mr:<outra>…] [sandbox:native|container] [provider:<nome>] [target:<url>] [version:<n>] [-- <pedido adicional>]`
 
 - `as` — nome de uma persona instalada (ex.: `nome.sobrenome`). Sem `as`, usa `padrao`: todas as regras com o mesmo peso e voz neutra.
-- `mr` — URL da merge request (GitLab) ou do pull request (GitHub, Gitea/Forgejo). Dentro do repositório da MR basta o número: `mr:18`, `mr:!18` ou `mr:#18`, e a plataforma e o projeto saem do remoto do git. Obrigatório.
+- `mr` — URL da merge request (GitLab) ou do pull request (GitHub, Gitea/Forgejo). Dentro do repositório da MR basta o número: `mr:18`, `mr:!18` ou `mr:#18`, e a plataforma e o projeto saem do remoto do git. Obrigatório. Pode repetir (`mr:<a> mr:<b>`) quando as MRs andam juntas, como back e front ou aplicação e pipeline: veja "Várias MRs".
 - `sandbox` — roda a fase com modelo isolada (ver "Modo sandbox").
 - `provider` — agente de linha de comando que executa as etapas com modelo no modo sandbox. O padrão é `claude`. `"$RI_HOME/bin/ri" providers` lista os disponíveis.
 - `target` — URL de um ambiente local/dev/stg para o DAST passivo. Sem isso, vale o alvo do projeto em `targets.yaml`; sem nenhum dos dois, o DAST não roda e o relatório diz isso.
@@ -86,6 +86,30 @@ Leia `$RUN/context.json` e `$RUN/candidates.json` (`groups`, `plan`, `max_commen
 Se `worktree` vier vazio, avise o usuário de que não há clone local do projeto
 em `RI_REPO_ROOTS` e que a revisão ficará limitada ao diff, bem menos fiel para
 uma pessoa que investiga chamadores.
+
+### Várias MRs
+
+Com mais de um `mr:`, continua sendo uma revisão por MR, cada uma com a sua pasta e o seu `review.md`. O que
+muda é que cada execução enxerga o diff e o código das outras, para conferir o que cruza as MRs (contrato,
+rota, variável, ordem de deploy).
+
+Antes de começar, diga ao usuário em uma linha que o custo é o de uma revisão completa por MR. Com várias
+MRs, `version:` e `target:` não valem, porque não dá para saber a qual delas se aplicam: explique e peça
+para rodar aquela MR sozinha.
+
+```bash
+RUN_A="$("$RI_HOME/bin/ri-fetch-mr" "<mr a>")"; RUN_B="$("$RI_HOME/bin/ri-fetch-mr" "<mr b>")"
+# para cada RUN: ri-pipeline-scans, ri-sast, ri-dast e ri scan, como no passo 1
+"$RI_HOME/bin/ri" link "$RUN_A" "$RUN_B"      # antes do route: liga as execuções entre si
+"$RI_HOME/bin/ri" route "$RUN_A" "<as>"; "$RI_HOME/bin/ri" route "$RUN_B" "<as>"
+```
+
+Depois siga os passos 2 a 6 (ou o modo sandbox) para cada `RUN`, uma de cada vez ou em paralelo: uma execução
+nunca lê a saída da outra. O pedido adicional (`-- <texto>`) vai em `request.md` nas duas pastas. Se o
+`ri link` avisar que não há checkout de uma delas, a outra recebe só o diff: diga isso ao usuário.
+
+Na resposta, mostre cada revisão inteira, como no passo 6, uma depois da outra. No fim, uma seção "Pontos
+que cruzam as MRs" lista uma vez os comentários que citam a outra MR, com a referência de cada um.
 
 ### Modo sandbox (`sandbox:native` ou `sandbox:container`)
 

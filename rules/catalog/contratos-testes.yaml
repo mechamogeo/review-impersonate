@@ -7,6 +7,7 @@ rules:
     kind: investigation
     severity: blocker
     when:
+      related: true   # com outra MR enviada junto, o outro lado está à mão para conferir
       paths: ["*.java", "*.kt", "*.ts", "*.js", "*.py", "*.json"]
       added: ['enum\b', '@JsonProperty', '@JsonIgnore', 'Dto\b', 'DTO\b', 'interface \w+', 'type \w+ =', 'z\.object', 'Serializable', '@Deprecated', 'valueOf\(', 'codigo', 'segmento']
     check: |

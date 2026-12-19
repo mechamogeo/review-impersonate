@@ -73,6 +73,7 @@ plugin.json               manifesto portátil (Agent Plugins); assets/icon.png �
   when:                        # gatilhos do roteador (qualquer um basta)
     paths: ["*.java", "*.yml"]
     added: ['setConnectTimeout', 'pool']   # regex nas linhas adicionadas
+    # outros: removed, mr (título e descrição), always, deleted_file, any_change, related (MR enviada junto com outra)
   check: |                     # roteiro que o investigador segue no código
     1. Toda chamada externa nova tem timeout de conexão E de leitura? ...
   ask: "O timeout aqui cobre a leitura ou só a conexão?"   # forma de pergunta quando não dá para confirmar
@@ -103,6 +104,16 @@ A MR pode vir do GitLab, do GitHub ou de um Gitea/Forgejo. O `ri-fetch-mr` entre
 | Coleta para persona | eventos da pessoa | busca de PRs comentados ou revisados | repositórios indicados em `scope:` |
 
 Aprovação e pedido de mudança entram como nota de sistema nas três, e a revisão não os trata como comentário.
+
+## Várias MRs juntas
+
+Uma mudança que se divide em duas MRs (back e front, aplicação e pipeline) pode ser revisada em conjunto: `mr:<a> mr:<b>`. Continua sendo uma revisão por MR, com `review.md` próprio. O `ri link` liga as execuções antes do roteamento, e cada uma passa a ter:
+
+- o resumo e o diff da outra, copiados para `related/` dentro da própria pasta;
+- o checkout da outra MR no lugar do clone vizinho daquele projeto. Sem isso, a revisão leria o repositório vizinho no estado em que ele está no disco, que não é o que a outra MR propõe;
+- as regras de contrato e de dependência entre repositórios (`RI-CTR-001`, `RI-OPS-001`) como candidatas, se a persona der peso a elas.
+
+O comentário fica ancorado no diff da MR em revisão e cita a outra como evidência. O que é problema só da outra fica para a revisão dela, e o `ri validate` acusa um comentário em arquivo que só a outra altera. Uma execução não lê a saída da outra, então a ordem não muda o resultado. O custo é o de uma revisão por MR.
 
 ## Scanners
 

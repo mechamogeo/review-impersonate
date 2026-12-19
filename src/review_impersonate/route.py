@@ -11,6 +11,7 @@ import json
 import re
 from pathlib import Path
 
+from . import link
 from .catalog import load_catalog, load_persona
 from .models import Candidates, FileHit, FileSummary, HitSample, MrSummary, PlanStep, Rule, SelectedRule
 from .scan import ScanFile
@@ -144,6 +145,7 @@ def route(run_dir: Path, persona_name: str) -> Candidates:
     mr_text = f"{mr.get('title', '')}\n{mr.get('description') or ''}"
     has_dast = (run_dir / "dast.json").exists()
     from_scanner = scan_hits(run_dir)
+    together = link.related(run_dir)
 
     selected: list[SelectedRule] = []
     for rule in catalog.values():
@@ -152,6 +154,8 @@ def route(run_dir: Path, persona_name: str) -> Candidates:
             continue
         reasons = ["always"] if rule.when.always else []
         reasons += [f"mr~/{p}/" for p in rule.when.mr if re.search(p, mr_text, re.IGNORECASE)]
+        if rule.when.related and together:
+            reasons.append("related:" + ",".join(entry.ref for entry in together))
         hits: list[FileHit] = []
         for file in files:
             if not _path_matches(file.path, rule.when.paths):

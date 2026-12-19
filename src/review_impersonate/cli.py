@@ -9,7 +9,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from . import db, export, forges, paths, providers, sandbox, scan, stats
+from . import db, export, forges, link, paths, providers, sandbox, scan, stats
 from .catalog import check_persona_against_catalog, list_personas, load_catalog, load_persona
 from .models import Advice, FindingsFile, Review
 from .route import write_candidates
@@ -111,6 +111,10 @@ def _cmd_validate(args: argparse.Namespace) -> int:
         try:
             review = Review.model_validate_json(review_file.read_text())
             print(f"ok review.json: veredito {review.verdict}, {len(review.comments)} comentário(s)")
+            foreign = link.foreign_anchors(run, [comment.file for comment in review.comments])
+            if foreign:
+                print(f"review.json comenta arquivo que só a MR ligada altera: {foreign}. O ponto é da outra revisão.")
+                status = 1
             if scan_file.exists():
                 required = {f.id for f in scan.ScanFile.model_validate_json(scan_file.read_text()).findings}
                 missing = sorted(required - {d.scan_id for d in review.scanner}, key=lambda x: int(x[1:]))
@@ -181,6 +185,15 @@ def _cmd_export(args: argparse.Namespace) -> int:
 
 def _cmd_import(args: argparse.Namespace) -> int:
     print(export.import_pack(Path(args.pack).resolve(), force=args.force))
+    return 0
+
+
+def _cmd_link(args: argparse.Namespace) -> int:
+    """MRs enviadas juntas: cada execução passa a enxergar o diff e o código das outras."""
+    runs = link.link([_run_dir(value) for value in args.run_dir])
+    for run in runs:
+        refs = ", ".join(entry.ref for entry in link.related(run))
+        print(f"{run.name}: revisada junto com {refs}", file=sys.stderr)
     return 0
 
 
@@ -296,6 +309,10 @@ def main() -> None:
     p.add_argument("--out", help="pasta de destino (padrão: <dados>/dist)")
     p.add_argument("--mode", choices=["share", "internal"], default="share")
     p.set_defaults(func=_cmd_export)
+
+    p = sub.add_parser("link", help="liga as execuções de MRs enviadas juntas, antes do `route`")
+    p.add_argument("run_dir", nargs="+")
+    p.set_defaults(func=_cmd_link)
 
     p = sub.add_parser("forge", help="plataformas de código (GitLab, GitHub, Gitea): de onde vêm as MRs")
     p.add_argument("action", choices=["list", "default", "add", "resolve", "fetch", "collect"])

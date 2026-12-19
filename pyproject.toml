@@ -1,6 +1,6 @@
 [project]
 name = "review-impersonate"
-version = "0.4.0"
+version = "0.5.0"
 license = "MIT"
 description = "Simula a revisão de código de uma pessoa a partir dos comentários reais dela, com SAST e DAST."
 requires-python = ">=3.11"

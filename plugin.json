@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
   "name": "review-impersonate",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "displayName": "Review Impersonate",
   "description": "Simula a revisão de código que uma pessoa do time faria numa MR do GitLab ou num pull request do GitHub ou do Gitea, com perfis derivados dos comentários reais dela, SAST (Semgrep) e DAST opcional (ZAP).",
   "author": { "name": "Geovani França" },

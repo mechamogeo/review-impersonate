@@ -67,6 +67,7 @@ Precisa da CLI da sua plataforma autenticada (`glab` no GitLab, `gh` no GitHub),
 | `/review-impersonate mr:<url>` | Revisão neutra da MR |
 | `/review-impersonate mr:18` | O mesmo, de dentro do repositório: a plataforma e o projeto saem do remoto |
 | `/review-impersonate as:<usuario> mr:<url>` | Revisão simulada no estilo da pessoa |
+| `/review-impersonate mr:<a> mr:<b>` | MRs que andam juntas: uma revisão para cada, com a outra como contexto |
 | `… sandbox:container` | Roda a fase com modelo isolada num container |
 | `… sandbox:native provider:<nome>` | Usa outro agente de linha de comando nas etapas com modelo |
 | `… -- <pedido>` | Texto livre com o que olhar com mais cuidado |

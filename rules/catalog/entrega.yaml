@@ -9,6 +9,7 @@ rules:
     kind: investigation
     severity: major
     when:
+      related: true   # com outra MR enviada junto, o outro lado está à mão para conferir
       paths: ["*"]
       added: ['ConfigMap', 'SPRING_', 'NUXT_', 'env\b', 'process\.env', 'gateway', 'ingress', 'pipeline', 'JAVA_VERSION', '<java\.version>', '<release>', 'ddl-auto', 'CREATE TABLE', 'ALTER TABLE', 'secret', 'vault', '!\d{2,}']
       mr: ['depende', 'pr[eé]-requisito', 'antes do merge', 'ordem', 'ConfigMap', 'pipeline!', 'gateway']

@@ -43,6 +43,7 @@ class When(Strict):
     always: bool = False
     deleted_file: bool = False
     any_change: bool = False
+    related: bool = False  # entra quando a MR foi enviada junto com outra (ri link)
 
     @field_validator("added", "removed", "mr")
     @classmethod

@@ -18,13 +18,14 @@ Os exemplos abaixo usam a forma curta.
 ### `/review-impersonate`
 
 ```
-/review-impersonate [as:<usuario>] mr:<url|número> [sandbox:native|container] [provider:<nome>] [target:<url>] [version:<n>] [-- <pedido>]
+/review-impersonate [as:<usuario>] mr:<url|número> [mr:<outra>…] [sandbox:native|container] [provider:<nome>] [target:<url>] [version:<n>] [-- <pedido>]
 ```
 
 | Argumento | O que faz |
 |---|---|
 | `mr:<url>` | URL da merge request (GitLab) ou do pull request (GitHub, Gitea/Forgejo). Obrigatório. |
 | `mr:<número>` | Só o número (`mr:18`, `mr:!18` ou `mr:#18`), de dentro do repositório. A plataforma e o projeto saem do remoto do git. |
+| `mr:<a> mr:<b>` | MRs que andam juntas (back e front, aplicação e pipeline). Uma revisão por MR, e cada uma enxerga o diff e o código da outra. Não combina com `version:` nem `target:`. |
 | `as:<usuario>` | Persona a simular. Sem ele, usa `padrao`: todas as regras com o mesmo peso e voz neutra. |
 | `sandbox:native` | Roda a fase com modelo isolada, sem Bash e sem rede, com o seu login atual. |
 | `sandbox:container` | O mesmo dentro de um container, sem credencial da plataforma de código. Veja [instalação](instalacao.md#modo-container). |
@@ -41,6 +42,7 @@ Exemplos:
 /review-impersonate as:nome.sobrenome mr:https://gitlab.com/grupo/projeto/-/merge_requests/42 -- foca no retry e no tratamento de erro
 /review-impersonate mr:https://github.com/dono/repo/pull/42
 /review-impersonate mr:42
+/review-impersonate mr:https://gitlab.com/grupo/back/-/merge_requests/42 mr:https://gitlab.com/grupo/front/-/merge_requests/17
 ```
 
 A resposta traz o veredito simulado, cada comentário com `arquivo:linha`, o resumo dos scanners e o caminho do `review.md`.
@@ -87,13 +89,14 @@ Em todos eles, `<run>` é a pasta de uma execução, que o `ri-fetch-mr` imprime
 | `ri providers` | Lista os agentes que podem executar as etapas, se estão instalados e que isolamento oferecem |
 | `ri sandbox stop` | Remove o proxy e a rede |
 | `ri validate <run>` | Confere a saída dos agentes contra os modelos de dados |
+| `ri link <run> <run>…` | Liga as execuções de MRs enviadas juntas: cada uma recebe o resumo, o diff e o checkout das outras |
 
 Uma revisão inteira pelo terminal:
 
 ```bash
 RUN="$(ri-fetch-mr "https://gitlab.com/grupo/projeto/-/merge_requests/42" | tail -1)"
 ri-pipeline-scans "$RUN" && ri-sast "$RUN" && ri-dast "$RUN"
-ri scan "$RUN" && ri route "$RUN" padrao
+ri scan "$RUN" && ri route "$RUN" padrao     # com duas MRs: ri link "$RUN_A" "$RUN_B" antes do route
 ri sandbox run "$RUN" padrao --mode container --humanize
 ```
 
